@@ -480,8 +480,9 @@ minimum checks. Repository-specific fast checks and CI remain additional gates.
   are recorded.
 - M1 is in progress. SDK capability discovery, explicit schema rejection,
   Wikitool capability preflight, and source-bound Parsley metadata are landed on
-  their isolated branches. The compatibility matrix and profile policy remain
-  open.
+  their isolated branches. The first portable evidence registry is now landed
+  with URL-only rows classified as `source_lead`. Local excerpt verification,
+  the compatibility matrix, and profile policy remain open.
 - M2 through M6 remain pending. Their first implementation target is the
   portable evidence registry, followed by packet assembly and the ten-article
   report-only pilot.
