@@ -1,5 +1,7 @@
 # Knowledge stack
 
+The full cross-repository program plan is in [knowledge-stack-roadmap.md](knowledge-stack-roadmap.md).
+
 Wikitool remains the publication authority for Remilia Wiki. The knowledge commands add an evidence interchange layer around that authority. They do not publish article bytes and they do not turn a parser result into editorial acceptance.
 
 ## What is already built
