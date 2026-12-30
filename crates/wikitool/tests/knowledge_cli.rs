@@ -157,6 +157,10 @@ fn knowledge_export_and_exocore_check_preserve_source_hashes() {
     fs::write(
         &fake,
         r##"#!/bin/sh
+if [ "$1" = "capabilities" ]; then
+  printf '%s\n' '{"schema":"exocore.capabilities@1","noteSchemas":["exocore.note@1"],"relationSchemas":["exocore.relation@1"],"features":["type.dry-run","type.quote-resolution"]}'
+  exit 0
+fi
 if [ "$1" = "init" ]; then
   mkdir -p "$3"
   exit 0
@@ -218,4 +222,46 @@ printf '%s\n' '{"findings":[],"profile":"encyclopedic"}'
     .assert_json("/schema", "wikitool.article-language-report@1")
     .assert_json("/profile", "encyclopedic")
     .assert_json("/findings/findings", Value::Array(Vec::new()));
+}
+
+#[cfg(unix)]
+#[test]
+fn knowledge_check_fails_closed_when_exocore_capabilities_are_incompatible() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let wt = Project::new(env!("CARGO_BIN_EXE_wikitool"));
+    wt.run(&["init", "--no-network"]).assert_code(0);
+    fs::create_dir_all(wt.path().join("wiki_content/Main")).expect("content dir");
+    fs::write(
+        wt.path().join("wiki_content/Main/Topic.wiki"),
+        "Topic has a source.<ref>https://example.test/source</ref>\n",
+    )
+    .expect("article");
+
+    let fake = wt.path().join("incompatible-exocore.sh");
+    fs::write(
+        &fake,
+        r##"#!/bin/sh
+if [ "$1" = "capabilities" ]; then
+  printf '%s\n' '{"schema":"exocore.capabilities@0","noteSchemas":["exocore.note@1"],"relationSchemas":["exocore.relation@1"],"features":["type.dry-run"]}'
+  exit 0
+fi
+exit 2
+"##,
+    )
+    .expect("fake exocore");
+    let mut permissions = fs::metadata(&fake).expect("fake metadata").permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&fake, permissions).expect("fake permissions");
+
+    wt.run(&[
+        "article",
+        "knowledge",
+        "check",
+        "wiki_content/Main/Topic.wiki",
+        "--command",
+        &fake.to_string_lossy(),
+    ])
+    .assert_code(1)
+    .assert_stderr_contains("unsupported Exocore capability schema");
 }

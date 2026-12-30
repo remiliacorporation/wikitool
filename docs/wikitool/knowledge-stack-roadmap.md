@@ -44,6 +44,14 @@ Parsley is a standalone Bun package with built-in profiles, deterministic rules,
 
 The Notes package owns `exocore.note@1`, `exocore.relation@1`, receipts, quote selector resolution, ingestion, checking, querying, packs, and gaps. The current Wikitool bridge has been validated against the real CLI. The SDK side still needs a documented consumer contract for wiki-originated rows and a compatibility policy for future schema versions.
 
+The first compatibility slice is now prepared on the clean SDK branch
+`feat/wiki-exocore-compat`. It adds `exocore capabilities --json`, explicit
+rejection of unsupported note and relation schema versions, and a checked-in
+Wikitool batch fixture covering dry-run, live ingest, idempotent re-ingest,
+quote re-check, query, pack, and gaps. Wikitool's `article knowledge check`
+probes this contract before invoking `type` and fails closed when the required
+schemas or features are absent.
+
 ### rcase
 
 rcase owns a separate case-corpus knowledge base. Its useful patterns include registered source families, citation locators, quote verification, confidence grades, relation rows, claim rows, and fail-closed checks. It must remain an optional evidence-corpus adapter. Wikitool must not depend on the legal-case database or assume that a URL alone proves a claim.
@@ -384,6 +392,111 @@ The next implementation slice should complete M0 and start M1.
 8. Add only the evidence relations that have verified locators.
 9. Assemble article improvement packets from the batch manifest.
 10. Publish the pilot report and approve the M2 exit criteria.
+
+## Execution board
+
+The work is delivered in dependency order. Each work package has one owning
+repository and one artifact that proves the package is complete. A package may
+be reviewed independently, but its exit gate must pass before downstream work
+uses the new contract.
+
+| Package | Owner | Depends on | Deliverable | Exit proof |
+| --- | --- | --- | --- | --- |
+| A1. SDK capability contract | remilia-sdk Notes | M0 fixture set | `exocore capabilities --json`, schema and feature inventory | CLI JSON fixture and unsupported-capability failure test |
+| A2. SDK Wikitool fixture vault | remilia-sdk Notes | A1 | checked-in article/source/relation JSONL fixture | `type --dry-run`, live `type`, repeat ingest, `check`, `query`, `pack`, and `gaps` tests |
+| A3. Parsley caller contract | Parsley | M0 profile decision | versioned paragraph input and report envelope | native contract fixture, profile digest, deterministic rerun |
+| A4. Wikitool capability preflight | Wikitool | A1, A3 | capability probe and compatibility diagnostic | unavailable command, unsupported schema, and supported-version tests |
+| A5. Wikitool evidence receipts | Wikitool | A2, A4 | per-article receipt plus atomic batch manifest | interrupted-run recovery and unchanged-rerun hash tests |
+| A6. Portable evidence registry | Wikitool plus rcase adapter | M1 locator decision | source, locator, quote, and confidence JSON schema | URL-lead, local-quote, stale-source, and orphan-claim fixtures |
+| A7. Article improvement packets | Wikitool | A3, A5, A6 | one packet per selected article | packet exists for success and every failed stage, with repair command |
+| A8. Pilot and rollout | Wikitool operations | A7 | 10-article pilot report and full-corpus report-only receipt | coverage classification, failure inventory, rollback rehearsal, and sign-off record |
+
+### Repository work breakdown
+
+#### Wikitool
+
+1. Freeze the batch, language, evidence, and packet schemas under `@1` names.
+2. Add capability preflight before invoking Parsley or Exocore. Report missing
+   tools and unsupported versions without mutating article or acceptance stores.
+3. Keep exact bytes, revision identity, source hashes, and publication state in
+   Wikitool. Derived Exocore and Parsley artifacts go under `.wikitool/knowledge`
+   and are disposable.
+4. Add atomic per-article receipts, a batch manifest, and retry-safe output
+   paths. Preserve successful rows when a sibling article fails.
+5. Assemble review packets that link each finding, source lead, verified quote,
+   gap, contradiction, and suggested next action to the article hash.
+6. Run report-only pilot and corpus rollout. No packet or report can create a
+   publication acceptance record.
+
+#### Parsley
+
+1. Own the Wikitool paragraph input contract and the report envelope, including
+   profile name, profile digest, parser version, source hash, and exit class.
+2. Keep the normal article profile deterministic and model-free. Expose advisory
+   findings separately from blocking parser or schema failures.
+3. Add golden fixtures for clean prose, advisory findings, malformed input,
+   profile drift, and repeated runs.
+4. Document supported Bun versions and caller-facing exit semantics.
+
+#### remilia-sdk Notes and Exocore
+
+1. Own schema evolution, capability discovery, typed batch validation, quote
+   selector resolution, deduplication, receipts, graph queries, packs, and gaps.
+2. Keep Wikitool-origin rows as ordinary Exocore notes and relations. Do not add
+   MediaWiki or publication logic to the SDK.
+3. Reject explicitly unsupported schema versions before writing. Continue to
+   accept schema-less legacy rows where the existing compatibility policy allows.
+4. Maintain the Wikitool fixture vault and test it through library and CLI paths.
+5. Publish a compatibility matrix for supported Wikitool, Parsley, and SDK
+   revisions.
+
+#### rcase and the Remilia-Lawsuit adapter
+
+1. Keep the legal corpus and watch files outside Wikitool runtime state.
+2. Define a read-only export containing registered source families, locators,
+   quote text or excerpt hashes, confidence, and claim or relation ids.
+3. Map exports into the portable evidence registry. Treat unregistered URLs as
+   source leads and never as verified support.
+4. Add corpus-scoped checks for stale excerpts, orphan ids, invalid confidence,
+   and quote mismatch. The adapter must work when rcase is not installed.
+
+## Verification matrix
+
+Every milestone produces machine-readable evidence. The commands below are the
+minimum checks. Repository-specific fast checks and CI remain additional gates.
+
+| Surface | Required checks | Evidence retained |
+| --- | --- | --- |
+| Wikitool Rust | knowledge unit and CLI tests, strict Clippy, docs audit, full workspace tests | test output, manifest fixtures, known unrelated macOS path failure if still present |
+| Parsley Bun | `bun test test/cli.test.ts`, contract golden tests, profile and exit-status tests | JSON report fixtures and profile digest |
+| SDK Notes | `bun test packages/notes/test/wikitool-compat.test.ts packages/notes/test/exocore-cli-conform.test.ts`, package typecheck, package suite | capability JSON, compatibility fixture receipt, `check` output |
+| rcase adapter | import, quote, stale-source, orphan, and read-only tests | registry fixture, verifier report, unchanged-corpus hash |
+| End to end | Wikitool export, capability preflight, Parsley report, Exocore dry-run, live ingest, check, pack, gaps, packet assembly | batch manifest, per-article receipts, packet index, pilot report |
+
+### Compatibility gates
+
+- A Wikitool release cannot invoke an SDK schema that its capability probe did
+  not advertise.
+- A Parsley profile digest change invalidates language receipts while preserving
+  the article source identity.
+- An Exocore quote mismatch, missing source registration, or unsupported schema
+  fails the evidence stage and records a repairable gap.
+- A contradiction changes review disposition only. It never changes publication
+  state automatically.
+- A failed external command leaves the last accepted article bytes untouched and
+  writes an actionable receipt with the exact retry command.
+
+### Rollout sequence
+
+1. Run fixtures offline in a clean checkout.
+2. Run the ten-article pilot in report-only mode.
+3. Repair tool, schema, and source-registration failures. Do not suppress them
+   with a policy change.
+4. Run the full corpus in report-only mode and publish coverage, gaps,
+   contradictions, language findings, and stale receipts.
+5. Enable normal authoring use while keeping publication acceptance unchanged.
+6. Re-run the pilot after every schema or profile release and retain the prior
+   receipts for rollback comparison.
 
 ## Final definition of done
 

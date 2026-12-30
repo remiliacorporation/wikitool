@@ -408,6 +408,27 @@ fn run_check(runtime: &RuntimeOptions, args: ArticleKnowledgeCheckArgs) -> Resul
         .or_else(|| env::var_os("WIKITOOL_EXOCORE").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("exocore"));
     let command_prefix = args.command_args.clone();
+    let capabilities = run_exocore_command(
+        &executable,
+        &command_prefix,
+        ["capabilities", "--json"],
+        None,
+    )
+    .with_context(|| "failed to query Exocore capabilities before validation")?;
+    if !capabilities.status.success() {
+        bail!(
+            "Exocore capability probe failed: {}. Use an SDK Exocore CLI that supports capabilities --json",
+            command_failure_text(&capabilities.stderr, &capabilities.stdout),
+        );
+    }
+    let capabilities_json: Value =
+        serde_json::from_slice(&capabilities.stdout).with_context(|| {
+            format!(
+                "Exocore capability probe returned non-JSON output: {}",
+                command_failure_text(&capabilities.stderr, &capabilities.stdout)
+            )
+        })?;
+    validate_exocore_capabilities(&capabilities_json)?;
     let (root, temporary_root) = match args.root {
         Some(root) => (root, false),
         None => (temporary_exocore_root(&batch.source_hash)?, true),
@@ -658,6 +679,31 @@ fn command_failure_text(stderr: &[u8], stdout: &[u8]) -> String {
         return stderr;
     }
     String::from_utf8_lossy(stdout).trim().to_string()
+}
+
+fn validate_exocore_capabilities(capabilities: &Value) -> Result<()> {
+    let schema = capabilities
+        .get("schema")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if schema != "exocore.capabilities@1" {
+        bail!("unsupported Exocore capability schema {schema:?}; expected exocore.capabilities@1");
+    }
+    for (field, expected) in [
+        ("noteSchemas", "exocore.note@1"),
+        ("relationSchemas", "exocore.relation@1"),
+        ("features", "type.dry-run"),
+        ("features", "type.quote-resolution"),
+    ] {
+        let present = capabilities
+            .get(field)
+            .and_then(Value::as_array)
+            .is_some_and(|values| values.iter().any(|value| value.as_str() == Some(expected)));
+        if !present {
+            bail!("Exocore capability probe is missing required {field} entry {expected:?}");
+        }
+    }
+    Ok(())
 }
 
 fn resolve_input(paths: &wikitool_core::runtime::ResolvedPaths, path: &Path) -> Result<PathBuf> {
