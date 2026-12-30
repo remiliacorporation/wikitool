@@ -473,6 +473,19 @@ minimum checks. Repository-specific fast checks and CI remain additional gates.
 | rcase adapter | import, quote, stale-source, orphan, and read-only tests | registry fixture, verifier report, unchanged-corpus hash |
 | End to end | Wikitool export, capability preflight, Parsley report, Exocore dry-run, live ingest, check, pack, gaps, packet assembly | batch manifest, per-article receipts, packet index, pilot report |
 
+### Current status
+
+- M0 is complete for the current vertical slice. The ownership contract, Wikitool
+  batch manifest behavior, Parsley paragraph fixture, and SDK baseline fixture
+  are recorded.
+- M1 is in progress. SDK capability discovery, explicit schema rejection,
+  Wikitool capability preflight, and source-bound Parsley metadata are landed on
+  their isolated branches. The compatibility matrix and profile policy remain
+  open.
+- M2 through M6 remain pending. Their first implementation target is the
+  portable evidence registry, followed by packet assembly and the ten-article
+  report-only pilot.
+
 ### Compatibility gates
 
 - A Wikitool release cannot invoke an SDK schema that its capability probe did
