@@ -266,7 +266,15 @@ pub(crate) fn extract_reference_urls(wikitext: &str) -> Vec<String> {
                 break;
             }
         }
-        cursor = body_end.saturating_add(6).max(start + 4);
+        // An unclosed ref has no `</ref>` boundary to advance past. Keep the
+        // cursor at the body start so the next search remains on a UTF-8
+        // character boundary instead of adding bytes into a multibyte scalar.
+        cursor = if body_end > body_start {
+            body_end.saturating_add(6)
+        } else {
+            body_start
+        }
+        .max(start + 4);
     }
     urls
 }
@@ -300,5 +308,17 @@ mod tests {
             batch.source_hash,
             compute_sha256("Topic.<REF>https://example.test/source</REF>")
         );
+    }
+
+    #[test]
+    fn unclosed_unicode_reference_does_not_split_a_utf8_scalar() {
+        let batch = build_exocore_batch(
+            "Unicode",
+            "wiki_content/Unicode.wiki",
+            "한국어 <ref>https://example.test/unclosed",
+            "wikitool",
+            "remilia-wiki",
+        );
+        assert_eq!(batch.items.len(), 1);
     }
 }
