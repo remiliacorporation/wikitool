@@ -233,7 +233,7 @@ fn balanced_end(input: &str, start: usize, open: &str, close: &str) -> Option<us
     None
 }
 
-fn extract_reference_urls(wikitext: &str) -> Vec<String> {
+pub(crate) fn extract_reference_urls(wikitext: &str) -> Vec<String> {
     let mut urls = Vec::new();
     let mut cursor = 0usize;
     while let Some(offset) = wikitext[cursor..].to_ascii_lowercase().find("<ref") {

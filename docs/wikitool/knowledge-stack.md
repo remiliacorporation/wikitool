@@ -12,6 +12,7 @@ Wikitool remains the publication authority for Remilia Wiki. The knowledge comma
 - `article knowledge batch` applies the existing article selector to a title, path, title-file, or changed-article set, writes one combined JSONL file, and records a hash-bound manifest with per-article ids and partial failures.
 - `article knowledge language` strips presentation markup and sends paragraph items to Parsley. The report records the article hash, profile and invoked command so a controlled-language finding can be reviewed against the exact draft.
 - `article knowledge check` runs Exocore `type --dry-run` against a temporary or supplied vault. It emits the SDK receipt and leaves the vault unchanged.
+- `article knowledge evidence` emits a portable evidence registry. URL-only references are marked `source_lead` until a source adapter verifies a locator and quote.
 
 ## Controlled-language review
 

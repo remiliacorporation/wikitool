@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand, ValueEnum};
 use serde::Serialize;
 use serde_json::Value;
+use wikitool_core::evidence::build_evidence_registry;
 use wikitool_core::filesystem::{
     relative_path_to_title, validate_project_path, validate_scoped_path,
 };
@@ -38,6 +39,8 @@ enum ArticleKnowledgeSubcommand {
     Check(ArticleKnowledgeCheckArgs),
     #[command(about = "Export a selected article set and write a hash-bound manifest")]
     Batch(ArticleKnowledgeBatchArgs),
+    #[command(about = "Emit a portable evidence registry for article references")]
+    Evidence(ArticleKnowledgeEvidenceArgs),
 }
 
 #[derive(Debug, Args)]
@@ -179,6 +182,24 @@ struct ArticleKnowledgeBatchArgs {
     asserted_by: String,
 }
 
+#[derive(Debug, Args)]
+struct ArticleKnowledgeEvidenceArgs {
+    #[arg(value_name = "PATH", help = "Article or draft wikitext file")]
+    path: PathBuf,
+    #[arg(
+        long,
+        value_name = "TITLE",
+        help = "Canonical article title for a draft outside wiki_content/"
+    )]
+    title: Option<String>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Write registry JSON to this project-relative file"
+    )]
+    output: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum KnowledgeOutputFormat {
     Jsonl,
@@ -254,6 +275,7 @@ pub(crate) fn run_article_knowledge(
         ArticleKnowledgeSubcommand::Language(args) => run_language(runtime, args),
         ArticleKnowledgeSubcommand::Check(args) => run_check(runtime, args),
         ArticleKnowledgeSubcommand::Batch(args) => run_batch(runtime, args),
+        ArticleKnowledgeSubcommand::Evidence(args) => run_evidence(runtime, args),
     }
 }
 
@@ -621,6 +643,33 @@ fn run_batch(runtime: &RuntimeOptions, args: ArticleKnowledgeBatchArgs) -> Resul
             "knowledge batch completed with {} failure(s)",
             manifest.failure_count
         );
+    }
+    Ok(())
+}
+
+fn run_evidence(runtime: &RuntimeOptions, args: ArticleKnowledgeEvidenceArgs) -> Result<()> {
+    let paths = resolve_runtime_paths(runtime)?;
+    let input = resolve_input(&paths, &args.path)?;
+    let wikitext = fs::read_to_string(&input)
+        .with_context(|| format!("failed to read {}", normalize_path(&input)))?;
+    let title = resolve_title(&paths, &input, args.title.as_deref())?;
+    let relative_path = input
+        .strip_prefix(&paths.project_root)
+        .map(normalize_path)
+        .unwrap_or_else(|_| normalize_path(&input));
+    let registry = build_evidence_registry(&title, &relative_path, &wikitext);
+    let output = format!("{}\n", serde_json::to_string_pretty(&registry)?);
+    if let Some(path) = args.output {
+        let destination = resolve_project_output(&paths, &path)?;
+        atomic_write(&destination, output.as_bytes())?;
+        println!(
+            "knowledge evidence: {} records={} article_source_hash={}",
+            normalize_path(&destination),
+            registry.records.len(),
+            registry.article_source_hash
+        );
+    } else {
+        print!("{output}");
     }
     Ok(())
 }

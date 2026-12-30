@@ -7,6 +7,7 @@ pub mod config;
 pub mod content_store;
 pub mod delete;
 pub mod docs;
+pub mod evidence;
 pub mod external;
 pub mod filesystem;
 pub(crate) mod fts;

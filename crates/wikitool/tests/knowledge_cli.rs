@@ -268,3 +268,31 @@ exit 2
     .assert_code(1)
     .assert_stderr_contains("unsupported Exocore capability schema");
 }
+
+#[test]
+fn knowledge_evidence_classifies_urls_as_source_leads() {
+    let wt = Project::new(env!("CARGO_BIN_EXE_wikitool"));
+    wt.run(&["init", "--no-network"]).assert_code(0);
+    fs::create_dir_all(wt.path().join("wiki_content/Main")).expect("content dir");
+    fs::write(
+        wt.path().join("wiki_content/Main/Topic.wiki"),
+        "Topic has a source.<ref>https://example.test/source</ref>\n",
+    )
+    .expect("article");
+
+    wt.run(&[
+        "article",
+        "knowledge",
+        "evidence",
+        "wiki_content/Main/Topic.wiki",
+        "--output",
+        ".wikitool/knowledge/Topic.evidence.json",
+    ])
+    .assert_code(0)
+    .assert_stdout_contains("knowledge evidence:");
+    let registry: Value = serde_json::from_str(&wt.read(".wikitool/knowledge/Topic.evidence.json"))
+        .expect("evidence registry");
+    assert_eq!(registry["schema"], "wikitool.evidence-registry@1");
+    assert_eq!(registry["records"][0]["status"], "source_lead");
+    assert_eq!(registry["records"][0]["locator"]["kind"], "url");
+}
