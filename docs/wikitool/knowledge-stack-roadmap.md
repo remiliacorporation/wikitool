@@ -487,7 +487,8 @@ minimum checks. Repository-specific fast checks and CI remain additional gates.
   adapter now maps verified quote confidence and source-family locators into the
   portable registry without touching the legal corpus. Hash-bound article
   improvement packets now assemble these artifacts into review dispositions and
-  repair actions.
+  repair actions. A ten-article fixture now proves batch reruns preserve nine
+  unchanged source hashes while isolating one changed article.
 - M2 through M6 remain pending. Their first implementation target is the
   portable evidence registry, followed by packet assembly and the ten-article
   report-only pilot.

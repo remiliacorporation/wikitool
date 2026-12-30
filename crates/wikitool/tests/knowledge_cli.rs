@@ -75,6 +75,87 @@ fn knowledge_batch_writes_manifest_and_reuses_article_ids() {
 }
 
 #[test]
+fn knowledge_batch_pilot_fixture_scales_to_ten_articles_and_one_change() {
+    let wt = Project::new(env!("CARGO_BIN_EXE_wikitool"));
+    wt.run(&["init", "--no-network"]).assert_code(0);
+    fs::create_dir_all(wt.path().join("wiki_content/Main")).expect("content dir");
+    for index in 0..10 {
+        fs::write(
+            wt.path()
+                .join(format!("wiki_content/Main/Pilot{index}.wiki")),
+            format!("Pilot article {index}.<ref>https://example.test/pilot/{index}</ref>\n"),
+        )
+        .expect("pilot article");
+    }
+    fs::write(
+        wt.path().join("pilot-titles.txt"),
+        (0..10)
+            .map(|index| format!("Pilot{index}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+    .expect("pilot titles");
+
+    let first = wt.run(&[
+        "article",
+        "knowledge",
+        "batch",
+        "--titles-file",
+        "pilot-titles.txt",
+        "--output",
+        ".wikitool/knowledge/pilot.jsonl",
+        "--manifest",
+        ".wikitool/knowledge/pilot.json",
+    ]);
+    first
+        .assert_code(0)
+        .assert_stdout_contains("knowledge batch: status=ok articles=10/10");
+    let first_manifest: Value =
+        serde_json::from_str(&wt.read(".wikitool/knowledge/pilot.json")).expect("manifest");
+    assert_eq!(first_manifest["article_count"], 10);
+    assert_eq!(first_manifest["failure_count"], 0);
+    assert_eq!(
+        wt.read(".wikitool/knowledge/pilot.jsonl").lines().count(),
+        30
+    );
+
+    fs::write(
+        wt.path().join("wiki_content/Main/Pilot4.wiki"),
+        "Pilot article 4 changed.<ref>https://example.test/pilot/4</ref>\n",
+    )
+    .expect("changed pilot article");
+    let second = wt.run(&[
+        "article",
+        "knowledge",
+        "batch",
+        "--titles-file",
+        "pilot-titles.txt",
+        "--output",
+        ".wikitool/knowledge/pilot.jsonl",
+        "--manifest",
+        ".wikitool/knowledge/pilot.json",
+    ]);
+    second.assert_code(0);
+    let second_manifest: Value =
+        serde_json::from_str(&wt.read(".wikitool/knowledge/pilot.json")).expect("manifest");
+    assert_eq!(second_manifest["article_count"], 10);
+    assert_ne!(
+        first_manifest["jsonl_sha256"],
+        second_manifest["jsonl_sha256"]
+    );
+    assert_ne!(
+        first_manifest["articles"][4]["source_hash"],
+        second_manifest["articles"][4]["source_hash"]
+    );
+    for index in [0, 1, 2, 3, 5, 6, 7, 8, 9] {
+        assert_eq!(
+            first_manifest["articles"][index]["source_hash"],
+            second_manifest["articles"][index]["source_hash"]
+        );
+    }
+}
+
+#[test]
 fn knowledge_batch_records_partial_read_failures_and_keeps_good_rows() {
     let wt = Project::new(env!("CARGO_BIN_EXE_wikitool"));
     wt.run(&["init", "--no-network"]).assert_code(0);
