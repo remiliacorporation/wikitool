@@ -11,6 +11,7 @@ fn knowledge_batch_writes_manifest_and_reuses_article_ids() {
     let wt = Project::new(env!("CARGO_BIN_EXE_wikitool"));
     wt.run(&["init", "--no-network"]).assert_code(0);
     fs::create_dir_all(wt.path().join("wiki_content/Main")).expect("content dir");
+    fs::create_dir_all(wt.path().join(".wikitool/knowledge")).expect("knowledge dir");
     fs::write(
         wt.path().join("wiki_content/Main/Alpha.wiki"),
         "Alpha has a source.<ref>https://example.test/alpha</ref>\n",
@@ -295,4 +296,49 @@ fn knowledge_evidence_classifies_urls_as_source_leads() {
     assert_eq!(registry["schema"], "wikitool.evidence-registry@1");
     assert_eq!(registry["records"][0]["status"], "source_lead");
     assert_eq!(registry["records"][0]["locator"]["kind"], "url");
+}
+
+#[test]
+fn knowledge_evidence_verify_reports_local_quote_status() {
+    let wt = Project::new(env!("CARGO_BIN_EXE_wikitool"));
+    wt.run(&["init", "--no-network"]).assert_code(0);
+    fs::create_dir_all(wt.path().join("wiki_content/Main")).expect("content dir");
+    fs::create_dir_all(wt.path().join(".wikitool/knowledge")).expect("knowledge dir");
+    fs::write(
+        wt.path().join("wiki_content/Main/source.txt"),
+        "Verified quote.",
+    )
+    .expect("source");
+    let source_hash = wikitool_core::support::compute_sha256("Verified quote.");
+    fs::write(
+        wt.path().join(".wikitool/knowledge/registry.json"),
+        serde_json::json!({
+            "schema": "wikitool.evidence-registry@1",
+            "article_id": "wikitool:article:test",
+            "title": "Topic",
+            "relative_path": "wiki_content/Main/Topic.wiki",
+            "article_source_hash": "article-hash",
+            "records": [{
+                "id": "local-source",
+                "family": "local",
+                "status": "observed",
+                "locator": {"kind": "file", "value": "wiki_content/Main/source.txt"},
+                "source_hash": source_hash,
+                "quote": "Verified quote.",
+                "notes": "fixture"
+            }]
+        })
+        .to_string(),
+    )
+    .expect("registry");
+
+    wt.run(&[
+        "article",
+        "knowledge",
+        "evidence-verify",
+        ".wikitool/knowledge/registry.json",
+    ])
+    .assert_code(0)
+    .assert_json("/schema", "wikitool.evidence-verification@1")
+    .assert_json_item("/records", "/status", "verified");
 }

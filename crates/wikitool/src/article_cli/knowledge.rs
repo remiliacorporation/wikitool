@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand, ValueEnum};
 use serde::Serialize;
 use serde_json::Value;
-use wikitool_core::evidence::build_evidence_registry;
+use wikitool_core::evidence::{build_evidence_registry, verify_evidence_registry};
 use wikitool_core::filesystem::{
     relative_path_to_title, validate_project_path, validate_scoped_path,
 };
@@ -41,6 +41,8 @@ enum ArticleKnowledgeSubcommand {
     Batch(ArticleKnowledgeBatchArgs),
     #[command(about = "Emit a portable evidence registry for article references")]
     Evidence(ArticleKnowledgeEvidenceArgs),
+    #[command(about = "Verify local evidence records against their locators")]
+    EvidenceVerify(ArticleKnowledgeEvidenceVerifyArgs),
 }
 
 #[derive(Debug, Args)]
@@ -200,6 +202,24 @@ struct ArticleKnowledgeEvidenceArgs {
     output: Option<PathBuf>,
 }
 
+#[derive(Debug, Args)]
+struct ArticleKnowledgeEvidenceVerifyArgs {
+    #[arg(value_name = "PATH", help = "Evidence registry JSON file")]
+    registry: PathBuf,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Project root used to resolve file locators"
+    )]
+    root: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Write verification JSON to this project-relative file"
+    )]
+    output: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum KnowledgeOutputFormat {
     Jsonl,
@@ -276,6 +296,7 @@ pub(crate) fn run_article_knowledge(
         ArticleKnowledgeSubcommand::Check(args) => run_check(runtime, args),
         ArticleKnowledgeSubcommand::Batch(args) => run_batch(runtime, args),
         ArticleKnowledgeSubcommand::Evidence(args) => run_evidence(runtime, args),
+        ArticleKnowledgeSubcommand::EvidenceVerify(args) => run_evidence_verify(runtime, args),
     }
 }
 
@@ -670,6 +691,46 @@ fn run_evidence(runtime: &RuntimeOptions, args: ArticleKnowledgeEvidenceArgs) ->
         );
     } else {
         print!("{output}");
+    }
+    Ok(())
+}
+
+fn run_evidence_verify(
+    runtime: &RuntimeOptions,
+    args: ArticleKnowledgeEvidenceVerifyArgs,
+) -> Result<()> {
+    let paths = resolve_runtime_paths(runtime)?;
+    let registry_path = resolve_input(&paths, &args.registry)?;
+    let registry: wikitool_core::evidence::EvidenceRegistry = serde_json::from_str(
+        &fs::read_to_string(&registry_path)
+            .with_context(|| format!("failed to read {}", normalize_path(&registry_path)))?,
+    )
+    .with_context(|| {
+        format!(
+            "invalid evidence registry {}",
+            normalize_path(&registry_path)
+        )
+    })?;
+    let root = args.root.unwrap_or_else(|| paths.project_root.clone());
+    let report = verify_evidence_registry(&registry, &root);
+    let output = format!("{}\n", serde_json::to_string_pretty(&report)?);
+    if let Some(path) = args.output {
+        let destination = resolve_project_output(&paths, &path)?;
+        atomic_write(&destination, output.as_bytes())?;
+        println!(
+            "knowledge evidence verify: {} records={}",
+            normalize_path(&destination),
+            report.records.len()
+        );
+    } else {
+        print!("{output}");
+    }
+    if report
+        .records
+        .iter()
+        .any(|record| record.status != "verified")
+    {
+        bail!("evidence verification has unresolved or unverified records");
     }
     Ok(())
 }
