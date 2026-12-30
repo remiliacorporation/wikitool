@@ -483,7 +483,9 @@ minimum checks. Repository-specific fast checks and CI remain additional gates.
   their isolated branches. The first portable evidence registry is now landed
   with URL-only rows classified as `source_lead`. Local excerpt verification now
   reports missing sources, stale hashes, and quote mismatches. The compatibility
-  matrix and profile policy remain open.
+  matrix and profile policy remain open. A read-only `rcase.evidence-export@1`
+  adapter now maps verified quote confidence and source-family locators into the
+  portable registry without touching the legal corpus.
 - M2 through M6 remain pending. Their first implementation target is the
   portable evidence registry, followed by packet assembly and the ten-article
   report-only pilot.
