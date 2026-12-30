@@ -391,3 +391,58 @@ fn knowledge_evidence_import_rcase_is_read_only_and_maps_verified_quotes() {
     assert_eq!(imported["records"][0]["id"], "rcase:quote:q:1");
     assert_eq!(imported["records"][0]["status"], "verified");
 }
+
+#[test]
+fn knowledge_packet_binds_artifacts_and_derives_review_disposition() {
+    let wt = Project::new(env!("CARGO_BIN_EXE_wikitool"));
+    wt.run(&["init", "--no-network"]).assert_code(0);
+    fs::create_dir_all(wt.path().join("wiki_content/Main")).expect("content dir");
+    fs::create_dir_all(wt.path().join(".wikitool/knowledge")).expect("knowledge dir");
+    fs::write(
+        wt.path().join("wiki_content/Main/Topic.wiki"),
+        "Topic prose.\n",
+    )
+    .expect("article");
+    fs::write(
+        wt.path().join(".wikitool/knowledge/language.json"),
+        serde_json::json!({"findings": {"findings": [{"rule": "passive-rate"}]}}).to_string(),
+    )
+    .expect("language");
+    fs::write(
+        wt.path().join(".wikitool/knowledge/evidence-check.json"),
+        serde_json::json!({"records": [{"status": "source_lead"}]}).to_string(),
+    )
+    .expect("evidence");
+    fs::write(
+        wt.path().join(".wikitool/knowledge/exocore.json"),
+        serde_json::json!({"receipt": {"contradictions": [{"id": "c1"}]}}).to_string(),
+    )
+    .expect("exocore");
+
+    wt.run(&[
+        "article",
+        "knowledge",
+        "packet",
+        "wiki_content/Main/Topic.wiki",
+        "--language-report",
+        ".wikitool/knowledge/language.json",
+        "--evidence-verification",
+        ".wikitool/knowledge/evidence-check.json",
+        "--exocore",
+        ".wikitool/knowledge/exocore.json",
+        "--output",
+        ".wikitool/knowledge/Topic.packet.json",
+    ])
+    .assert_code(0);
+    let packet: Value =
+        serde_json::from_str(&wt.read(".wikitool/knowledge/Topic.packet.json")).expect("packet");
+    assert_eq!(packet["schema"], "wikitool.article-improvement-packet@1");
+    assert_eq!(packet["disposition"], "blocked-by-contradiction");
+    assert!(
+        packet["article_id"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("wikitool:article:")
+    );
+    assert!(packet["next_actions"].as_array().map_or(0, Vec::len) > 0);
+}

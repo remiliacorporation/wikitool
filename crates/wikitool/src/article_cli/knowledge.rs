@@ -47,6 +47,8 @@ enum ArticleKnowledgeSubcommand {
     EvidenceVerify(ArticleKnowledgeEvidenceVerifyArgs),
     #[command(about = "Import a read-only portable rcase evidence export")]
     EvidenceImportRcase(ArticleKnowledgeEvidenceImportRcaseArgs),
+    #[command(about = "Assemble a hash-bound article improvement packet")]
+    Packet(ArticleKnowledgePacketArgs),
 }
 
 #[derive(Debug, Args)]
@@ -236,6 +238,30 @@ struct ArticleKnowledgeEvidenceImportRcaseArgs {
     output: PathBuf,
 }
 
+#[derive(Debug, Args)]
+struct ArticleKnowledgePacketArgs {
+    #[arg(value_name = "PATH", help = "Article or draft wikitext file")]
+    path: PathBuf,
+    #[arg(long, value_name = "PATH", help = "Parsley language report JSON")]
+    language_report: Option<PathBuf>,
+    #[arg(long, value_name = "PATH", help = "Portable evidence registry JSON")]
+    evidence: Option<PathBuf>,
+    #[arg(long, value_name = "PATH", help = "Evidence verification report JSON")]
+    evidence_verification: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Exocore receipt or check report JSON"
+    )]
+    exocore: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Write packet JSON to this project-relative file"
+    )]
+    output: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum KnowledgeOutputFormat {
     Jsonl,
@@ -316,6 +342,7 @@ pub(crate) fn run_article_knowledge(
         ArticleKnowledgeSubcommand::EvidenceImportRcase(args) => {
             run_evidence_import_rcase(runtime, args)
         }
+        ArticleKnowledgeSubcommand::Packet(args) => run_packet(runtime, args),
     }
 }
 
@@ -775,6 +802,122 @@ fn run_evidence_import_rcase(
         normalize_path(&destination),
         registry.records.len()
     );
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+struct ArticleImprovementPacket {
+    schema: &'static str,
+    title: String,
+    relative_path: String,
+    article_id: String,
+    source_hash: String,
+    language_report: Option<Value>,
+    evidence_registry: Option<Value>,
+    evidence_verification: Option<Value>,
+    exocore: Option<Value>,
+    disposition: &'static str,
+    next_actions: Vec<String>,
+}
+
+fn read_optional_json(
+    paths: &wikitool_core::runtime::ResolvedPaths,
+    path: Option<&Path>,
+) -> Result<Option<Value>> {
+    let Some(path) = path else { return Ok(None) };
+    let input = resolve_input(paths, path)?;
+    let raw = fs::read_to_string(&input)
+        .with_context(|| format!("failed to read {}", normalize_path(&input)))?;
+    let value = serde_json::from_str(&raw)
+        .with_context(|| format!("invalid JSON artifact {}", normalize_path(&input)))?;
+    Ok(Some(value))
+}
+
+fn run_packet(runtime: &RuntimeOptions, args: ArticleKnowledgePacketArgs) -> Result<()> {
+    let paths = resolve_runtime_paths(runtime)?;
+    let input = resolve_input(&paths, &args.path)?;
+    let wikitext = fs::read_to_string(&input)
+        .with_context(|| format!("failed to read {}", normalize_path(&input)))?;
+    let title = resolve_title(&paths, &input, None)?;
+    let relative_path = input
+        .strip_prefix(&paths.project_root)
+        .map(normalize_path)
+        .unwrap_or_else(|_| normalize_path(&input));
+    let source_hash = compute_sha256(&wikitext);
+    let article_id = format!("wikitool:article:{source_hash}");
+    let language_report = read_optional_json(&paths, args.language_report.as_deref())?;
+    let evidence_registry = read_optional_json(&paths, args.evidence.as_deref())?;
+    let evidence_verification = read_optional_json(&paths, args.evidence_verification.as_deref())?;
+    let exocore = read_optional_json(&paths, args.exocore.as_deref())?;
+
+    let mut next_actions = Vec::new();
+    let mut disposition = "ready-for-human-review";
+    if evidence_verification.as_ref().is_some_and(|report| {
+        report
+            .get("records")
+            .and_then(Value::as_array)
+            .is_some_and(|records| {
+                records
+                    .iter()
+                    .any(|record| record.get("status").and_then(Value::as_str) != Some("verified"))
+            })
+    }) {
+        disposition = "needs-source";
+        next_actions
+            .push("Resolve every unverified evidence record before relying on it.".to_string());
+    }
+    if language_report.as_ref().is_some_and(|report| {
+        report
+            .get("findings")
+            .and_then(|findings| findings.get("findings"))
+            .and_then(Value::as_array)
+            .is_some_and(|findings| !findings.is_empty())
+    }) {
+        if disposition == "ready-for-human-review" {
+            disposition = "needs-prose";
+        }
+        next_actions.push("Review Parsley findings against the exact article hash.".to_string());
+    }
+    if exocore.as_ref().is_some_and(|report| {
+        report
+            .get("receipt")
+            .and_then(|receipt| receipt.get("contradictions"))
+            .and_then(Value::as_array)
+            .is_some_and(|rows| !rows.is_empty())
+    }) {
+        disposition = "blocked-by-contradiction";
+        next_actions.push("Resolve Exocore contradictions during human review.".to_string());
+    }
+    if next_actions.is_empty() {
+        next_actions
+            .push("Review the packet and prepare a Wikitool changeset if appropriate.".to_string());
+    }
+
+    let packet = ArticleImprovementPacket {
+        schema: "wikitool.article-improvement-packet@1",
+        title,
+        relative_path,
+        article_id,
+        source_hash,
+        language_report,
+        evidence_registry,
+        evidence_verification,
+        exocore,
+        disposition,
+        next_actions,
+    };
+    let output = format!("{}\n", serde_json::to_string_pretty(&packet)?);
+    if let Some(path) = args.output {
+        let destination = resolve_project_output(&paths, &path)?;
+        atomic_write(&destination, output.as_bytes())?;
+        println!(
+            "knowledge packet: {} disposition={}",
+            normalize_path(&destination),
+            packet.disposition
+        );
+    } else {
+        print!("{output}");
+    }
     Ok(())
 }
 
