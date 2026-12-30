@@ -221,6 +221,9 @@ printf '%s\n' '{"findings":[],"profile":"encyclopedic"}'
     .assert_code(0)
     .assert_json("/schema", "wikitool.article-language-report@1")
     .assert_json("/profile", "encyclopedic")
+    .assert_json("/article_id", format!("wikitool:article:{source_hash}"))
+    .assert_json("/content_sha256", source_hash)
+    .assert_json("/source_status", "unknown")
     .assert_json("/findings/findings", Value::Array(Vec::new()));
 }
 

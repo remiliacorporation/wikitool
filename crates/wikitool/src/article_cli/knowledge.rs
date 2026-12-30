@@ -191,7 +191,9 @@ struct LanguageReport {
     schema: &'static str,
     title: String,
     relative_path: String,
+    article_id: String,
     content_sha256: String,
+    source_status: &'static str,
     command: Vec<String>,
     profile: String,
     process_status: Option<i32>,
@@ -304,6 +306,13 @@ fn run_language(runtime: &RuntimeOptions, args: ArticleKnowledgeLanguageArgs) ->
         .strip_prefix(&paths.project_root)
         .map(normalize_path)
         .unwrap_or_else(|_| normalize_path(&input));
+    let content_sha256 = compute_sha256(&wikitext);
+    let article_id = format!("wikitool:article:{content_sha256}");
+    let source_status = if relative_path.starts_with("drafts/") {
+        "draft"
+    } else {
+        "unknown"
+    };
     let plain = wikitool_core::knowledge::plain_article_text(&wikitext);
     if plain.trim().is_empty() {
         bail!("article contains no prose after MediaWiki markup was removed");
@@ -315,6 +324,9 @@ fn run_language(runtime: &RuntimeOptions, args: ArticleKnowledgeLanguageArgs) ->
         .map(|(index, paragraph)| {
             serde_json::json!({
                 "id": format!("{title}#p{}", index + 1),
+                "article_id": article_id,
+                "source_hash": content_sha256,
+                "source_status": source_status,
                 "text": paragraph,
                 "profile": args.profile,
                 "sourced": false,
@@ -372,7 +384,9 @@ fn run_language(runtime: &RuntimeOptions, args: ArticleKnowledgeLanguageArgs) ->
         schema: "wikitool.article-language-report@1",
         title,
         relative_path,
-        content_sha256: compute_sha256(&wikitext),
+        article_id,
+        content_sha256,
+        source_status,
         command: std::iter::once(normalize_path(&executable))
             .chain(args.command_args)
             .chain(parsley_args)
