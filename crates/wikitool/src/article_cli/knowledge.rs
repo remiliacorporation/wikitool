@@ -1,0 +1,533 @@
+use std::env;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use anyhow::{Context, Result, bail};
+use clap::{Args, Subcommand, ValueEnum};
+use serde::Serialize;
+use serde_json::Value;
+use wikitool_core::filesystem::{
+    relative_path_to_title, validate_project_path, validate_scoped_path,
+};
+use wikitool_core::knowledge::{KnowledgeBatch, build_exocore_batch, render_exocore_jsonl};
+use wikitool_core::site::load_site_adapter;
+use wikitool_core::support::{atomic_write, compute_sha256};
+
+use crate::RuntimeOptions;
+use crate::cli_support::{normalize_path, resolve_runtime_paths};
+
+#[derive(Debug, Args)]
+pub(crate) struct ArticleKnowledgeArgs {
+    #[command(subcommand)]
+    command: ArticleKnowledgeSubcommand,
+}
+
+#[derive(Debug, Subcommand)]
+enum ArticleKnowledgeSubcommand {
+    #[command(about = "Emit an SDK-compatible Exocore JSONL evidence batch")]
+    Export(ArticleKnowledgeExportArgs),
+    #[command(about = "Run Parsley controlled-language checks on article prose")]
+    Language(ArticleKnowledgeLanguageArgs),
+    #[command(about = "Validate an Exocore evidence batch without writing to its store")]
+    Check(ArticleKnowledgeCheckArgs),
+}
+
+#[derive(Debug, Args)]
+struct ArticleKnowledgeExportArgs {
+    #[arg(value_name = "PATH", help = "Article or draft wikitext file")]
+    path: PathBuf,
+    #[arg(
+        long,
+        value_name = "TITLE",
+        help = "Canonical article title for a draft outside wiki_content/"
+    )]
+    title: Option<String>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Write the batch to this project-relative file instead of stdout"
+    )]
+    output: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "IDENTITY",
+        default_value = "wikitool",
+        help = "Provenance label stored in Exocore rows"
+    )]
+    asserted_by: String,
+    #[arg(long, value_enum, default_value_t = KnowledgeOutputFormat::Jsonl, value_name = "FORMAT", help = "Output format: jsonl|json|text")]
+    format: KnowledgeOutputFormat,
+}
+
+#[derive(Debug, Args)]
+struct ArticleKnowledgeLanguageArgs {
+    #[arg(value_name = "PATH", help = "Article or draft wikitext file")]
+    path: PathBuf,
+    #[arg(
+        long,
+        value_name = "TITLE",
+        help = "Canonical article title for a draft outside wiki_content/"
+    )]
+    title: Option<String>,
+    #[arg(
+        long,
+        value_name = "COMMAND",
+        help = "Parsley executable; defaults to WIKITOOL_PARSLEY or parsley"
+    )]
+    command: Option<PathBuf>,
+    #[arg(long = "command-arg", value_name = "ARG", help = "Additional argument passed to the Parsley executable", action = clap::ArgAction::Append)]
+    command_args: Vec<String>,
+    #[arg(
+        long,
+        default_value = "encyclopedic",
+        value_name = "PROFILE",
+        help = "Parsley profile"
+    )]
+    profile: String,
+}
+
+#[derive(Debug, Args)]
+struct ArticleKnowledgeCheckArgs {
+    #[arg(value_name = "PATH", help = "Article or draft wikitext file")]
+    path: PathBuf,
+    #[arg(
+        long,
+        value_name = "TITLE",
+        help = "Canonical article title for a draft outside wiki_content/"
+    )]
+    title: Option<String>,
+    #[arg(
+        long,
+        value_name = "COMMAND",
+        help = "Exocore executable; defaults to WIKITOOL_EXOCORE or exocore"
+    )]
+    command: Option<PathBuf>,
+    #[arg(
+        long = "command-arg",
+        value_name = "ARG",
+        help = "Argument placed before the Exocore subcommand, useful for bun scripts",
+        action = clap::ArgAction::Append
+    )]
+    command_args: Vec<String>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Existing Exocore vault to validate against; otherwise a temporary vault is initialized"
+    )]
+    root: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "IDENTITY",
+        default_value = "wikitool",
+        help = "Provenance label passed to Exocore"
+    )]
+    asserted_by: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum KnowledgeOutputFormat {
+    Jsonl,
+    Json,
+    Text,
+}
+
+#[derive(Debug, Serialize)]
+struct LanguageReport {
+    schema: &'static str,
+    title: String,
+    relative_path: String,
+    content_sha256: String,
+    command: Vec<String>,
+    profile: String,
+    process_status: Option<i32>,
+    findings: Value,
+}
+
+#[derive(Debug, Serialize)]
+struct KnowledgeCheckReport {
+    schema: &'static str,
+    title: String,
+    relative_path: String,
+    content_sha256: String,
+    command: Vec<String>,
+    root: String,
+    receipt: Value,
+}
+
+pub(crate) fn run_article_knowledge(
+    runtime: &RuntimeOptions,
+    args: ArticleKnowledgeArgs,
+) -> Result<()> {
+    match args.command {
+        ArticleKnowledgeSubcommand::Export(args) => run_export(runtime, args),
+        ArticleKnowledgeSubcommand::Language(args) => run_language(runtime, args),
+        ArticleKnowledgeSubcommand::Check(args) => run_check(runtime, args),
+    }
+}
+
+fn run_export(runtime: &RuntimeOptions, args: ArticleKnowledgeExportArgs) -> Result<()> {
+    let paths = resolve_runtime_paths(runtime)?;
+    let input = resolve_input(&paths, &args.path)?;
+    let wikitext = fs::read_to_string(&input)
+        .with_context(|| format!("failed to read {}", normalize_path(&input)))?;
+    let title = resolve_title(&paths, &input, args.title.as_deref())?;
+    let relative_path = input
+        .strip_prefix(&paths.project_root)
+        .map(normalize_path)
+        .unwrap_or_else(|_| normalize_path(&input));
+    let adapter = load_site_adapter(&paths)?;
+    let batch = build_exocore_batch(
+        &title,
+        &relative_path,
+        &wikitext,
+        &args.asserted_by,
+        &adapter.adapter_id,
+    );
+    let output = match args.format {
+        KnowledgeOutputFormat::Jsonl => render_exocore_jsonl(&batch),
+        KnowledgeOutputFormat::Json => serde_json::to_string_pretty(&batch)? + "\n",
+        KnowledgeOutputFormat::Text => format_text_batch(&batch),
+    };
+    if let Some(path) = args.output {
+        let destination = resolve_project_output(&paths, &path)?;
+        atomic_write(&destination, output.as_bytes())?;
+        println!(
+            "knowledge export: {} ({}, {} item(s), sha256={})",
+            normalize_path(&destination),
+            args.format.as_str(),
+            batch.items.len(),
+            batch.source_hash
+        );
+    } else {
+        print!("{output}");
+    }
+    Ok(())
+}
+
+fn run_language(runtime: &RuntimeOptions, args: ArticleKnowledgeLanguageArgs) -> Result<()> {
+    let paths = resolve_runtime_paths(runtime)?;
+    let input = resolve_input(&paths, &args.path)?;
+    let wikitext = fs::read_to_string(&input)
+        .with_context(|| format!("failed to read {}", normalize_path(&input)))?;
+    let title = resolve_title(&paths, &input, args.title.as_deref())?;
+    let relative_path = input
+        .strip_prefix(&paths.project_root)
+        .map(normalize_path)
+        .unwrap_or_else(|_| normalize_path(&input));
+    let plain = wikitool_core::knowledge::plain_article_text(&wikitext);
+    if plain.trim().is_empty() {
+        bail!("article contains no prose after MediaWiki markup was removed");
+    }
+    let items = plain
+        .split("\n\n")
+        .filter(|paragraph| !paragraph.trim().is_empty())
+        .enumerate()
+        .map(|(index, paragraph)| {
+            serde_json::json!({
+                "id": format!("{title}#p{}", index + 1),
+                "text": paragraph,
+                "profile": args.profile,
+                "sourced": false,
+                "lead": index == 0,
+            })
+        })
+        .collect::<Vec<_>>();
+    let input_json = serde_json::to_vec(&items)?;
+    let executable = args
+        .command
+        .or_else(|| env::var_os("WIKITOOL_PARSLEY").map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("parsley"));
+    let parsley_args = vec![
+        "--stdin".to_string(),
+        "--format".to_string(),
+        "json".to_string(),
+        "--profile".to_string(),
+        args.profile.clone(),
+    ];
+    let mut command = Command::new(&executable);
+    command
+        .args(&args.command_args)
+        .args(&parsley_args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().with_context(|| {
+        format!(
+            "failed to start Parsley command {}; set --command or WIKITOOL_PARSLEY",
+            normalize_path(&executable)
+        )
+    })?;
+    child
+        .stdin
+        .take()
+        .context("Parsley stdin was not available")?
+        .write_all(&input_json)
+        .context("failed to send article prose to Parsley")?;
+    let output = child
+        .wait_with_output()
+        .context("failed to wait for Parsley")?;
+    if output.status.code() == Some(2) {
+        bail!(
+            "Parsley could not run: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    let findings: Value = serde_json::from_slice(&output.stdout).with_context(|| {
+        format!(
+            "Parsley returned non-JSON output: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+    })?;
+    let report = LanguageReport {
+        schema: "wikitool.article-language-report@1",
+        title,
+        relative_path,
+        content_sha256: compute_sha256(&wikitext),
+        command: std::iter::once(normalize_path(&executable))
+            .chain(args.command_args)
+            .chain(parsley_args)
+            .collect(),
+        profile: args.profile,
+        process_status: output.status.code(),
+        findings,
+    };
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+
+fn run_check(runtime: &RuntimeOptions, args: ArticleKnowledgeCheckArgs) -> Result<()> {
+    let paths = resolve_runtime_paths(runtime)?;
+    let input = resolve_input(&paths, &args.path)?;
+    let wikitext = fs::read_to_string(&input)
+        .with_context(|| format!("failed to read {}", normalize_path(&input)))?;
+    let title = resolve_title(&paths, &input, args.title.as_deref())?;
+    let relative_path = input
+        .strip_prefix(&paths.project_root)
+        .map(normalize_path)
+        .unwrap_or_else(|_| normalize_path(&input));
+    let adapter = load_site_adapter(&paths)?;
+    let batch = build_exocore_batch(
+        &title,
+        &relative_path,
+        &wikitext,
+        &args.asserted_by,
+        &adapter.adapter_id,
+    );
+    let executable = args
+        .command
+        .or_else(|| env::var_os("WIKITOOL_EXOCORE").map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("exocore"));
+    let command_prefix = args.command_args.clone();
+    let (root, temporary_root) = match args.root {
+        Some(root) => (root, false),
+        None => (temporary_exocore_root(&batch.source_hash)?, true),
+    };
+    if temporary_root {
+        let init = match run_exocore_command(
+            &executable,
+            &command_prefix,
+            ["init", "--root", normalize_path(&root).as_str()],
+            None,
+        ) {
+            Ok(output) => output,
+            Err(error) => {
+                let _ = fs::remove_dir_all(&root);
+                return Err(error);
+            }
+        };
+        if !init.status.success() {
+            let _ = fs::remove_dir_all(&root);
+            bail!(
+                "Exocore init failed: {}. Set --command to the SDK Exocore CLI if another executable named exocore is on PATH",
+                command_failure_text(&init.stderr, &init.stdout),
+            );
+        }
+    }
+
+    let root_text = normalize_path(&root);
+    let type_args = vec![
+        "type".to_string(),
+        "--root".to_string(),
+        root_text.clone(),
+        "--stdin".to_string(),
+        "--dry-run".to_string(),
+        "--json".to_string(),
+        "--asserted-by".to_string(),
+        args.asserted_by.clone(),
+    ];
+    let result = run_exocore_command(
+        &executable,
+        &command_prefix,
+        type_args.iter().map(String::as_str),
+        Some(render_exocore_jsonl(&batch).as_bytes()),
+    );
+    if temporary_root {
+        let _ = fs::remove_dir_all(&root);
+    }
+    let output = result?;
+    let receipt: Value = serde_json::from_slice(&output.stdout).with_context(|| {
+        format!(
+            "Exocore returned non-JSON output: {}",
+            command_failure_text(&output.stderr, &output.stdout)
+        )
+    })?;
+    let report = KnowledgeCheckReport {
+        schema: "wikitool.article-knowledge-check@1",
+        title,
+        relative_path,
+        content_sha256: batch.source_hash,
+        command: std::iter::once(normalize_path(&executable))
+            .chain(command_prefix)
+            .chain(type_args)
+            .collect(),
+        root: root_text,
+        receipt,
+    };
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    let has_errors = report
+        .receipt
+        .get("errors")
+        .and_then(Value::as_array)
+        .is_some_and(|errors| !errors.is_empty());
+    if !output.status.success() || has_errors {
+        bail!(
+            "Exocore rejected the knowledge batch: {}",
+            command_failure_text(&output.stderr, &output.stdout)
+        )
+    }
+    Ok(())
+}
+
+fn temporary_exocore_root(source_hash: &str) -> Result<PathBuf> {
+    let suffix = &source_hash[..12.min(source_hash.len())];
+    for attempt in 0..32 {
+        let path = env::temp_dir().join(format!(
+            "wikitool-exocore-{}-{suffix}-{attempt}",
+            std::process::id()
+        ));
+        match fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(error).with_context(|| {
+                    format!(
+                        "failed to create temporary Exocore root {}",
+                        normalize_path(&path)
+                    )
+                });
+            }
+        }
+    }
+    bail!("could not allocate a temporary Exocore root")
+}
+
+fn run_exocore_command<'a, I>(
+    executable: &Path,
+    prefix: &[String],
+    args: I,
+    stdin: Option<&[u8]>,
+) -> Result<std::process::Output>
+where
+    I: IntoIterator<Item = &'a str>,
+{
+    let mut command = Command::new(executable);
+    command
+        .args(prefix)
+        .args(args)
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().with_context(|| {
+        format!(
+            "failed to start Exocore command {}; set --command or WIKITOOL_EXOCORE",
+            normalize_path(executable)
+        )
+    })?;
+    if let Some(input) = stdin {
+        child
+            .stdin
+            .take()
+            .context("Exocore stdin was not available")?
+            .write_all(input)
+            .context("failed to send the knowledge batch to Exocore")?;
+    }
+    child
+        .wait_with_output()
+        .context("failed to wait for Exocore")
+}
+
+fn command_failure_text(stderr: &[u8], stdout: &[u8]) -> String {
+    let stderr = String::from_utf8_lossy(stderr).trim().to_string();
+    if !stderr.is_empty() {
+        return stderr;
+    }
+    String::from_utf8_lossy(stdout).trim().to_string()
+}
+
+fn resolve_input(paths: &wikitool_core::runtime::ResolvedPaths, path: &Path) -> Result<PathBuf> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        paths.project_root.join(path)
+    };
+    validate_scoped_path(paths, &absolute)?;
+    Ok(absolute)
+}
+
+fn resolve_project_output(
+    paths: &wikitool_core::runtime::ResolvedPaths,
+    path: &Path,
+) -> Result<PathBuf> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        paths.project_root.join(path)
+    };
+    validate_project_path(paths, &absolute)?;
+    Ok(absolute)
+}
+
+fn resolve_title(
+    paths: &wikitool_core::runtime::ResolvedPaths,
+    input: &Path,
+    override_title: Option<&str>,
+) -> Result<String> {
+    if let Some(title) = override_title
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+    {
+        return Ok(title.to_string());
+    }
+    let relative = input
+        .strip_prefix(&paths.project_root)
+        .map_err(|_| anyhow::anyhow!("article path is outside the project root"))?;
+    relative_path_to_title(paths, &normalize_path(relative))
+}
+
+fn format_text_batch(batch: &KnowledgeBatch) -> String {
+    format!(
+        "knowledge export\ntitle: {}\nrelative_path: {}\narticle_id: {}\nsource_hash: {}\nplain_text_chars: {}\nitems: {}\n",
+        batch.title,
+        batch.relative_path,
+        batch.article_id,
+        batch.source_hash,
+        batch.plain_text.chars().count(),
+        batch.items.len()
+    )
+}
+
+impl KnowledgeOutputFormat {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Jsonl => "jsonl",
+            Self::Json => "json",
+            Self::Text => "text",
+        }
+    }
+}

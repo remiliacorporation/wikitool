@@ -12,6 +12,7 @@ pub mod filesystem;
 pub(crate) mod fts;
 pub mod graph;
 pub mod import_cargo;
+pub mod knowledge;
 pub mod lint;
 pub mod mw;
 pub mod ontology;

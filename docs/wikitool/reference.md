@@ -2422,6 +2422,7 @@ Commands:
   lint       Lint article wikitext against MediaWiki and site-adapter rules
   fix        Apply safe mechanical fixes to article wikitext
   promote    Promote a draft with current transactional publication acceptance
+  knowledge  Export article evidence or run controlled-language checks
   help       Print this message or the help of the given subcommand(s)
 
 Options:
@@ -2627,6 +2628,94 @@ Options:
       --format <FORMAT>      Output format: text|json [default: text] [possible values: text, json]
       --diagnostics          Print resolved runtime diagnostics
   -h, --help                 Print help
+```
+
+## article knowledge
+
+```text
+Export article evidence or run controlled-language checks
+
+Usage: wikitool article knowledge [OPTIONS] <COMMAND>
+
+Commands:
+  export    Emit an SDK-compatible Exocore JSONL evidence batch
+  language  Run Parsley controlled-language checks on article prose
+  check     Validate an Exocore evidence batch without writing to its store
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+      --project-root <PATH>
+      --data-dir <PATH>
+      --config <PATH>
+      --diagnostics          Print resolved runtime diagnostics
+  -h, --help                 Print help
+```
+
+## article knowledge export
+
+```text
+Emit an SDK-compatible Exocore JSONL evidence batch
+
+Usage: wikitool article knowledge export [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>  Article or draft wikitext file
+
+Options:
+      --project-root <PATH>
+      --title <TITLE>           Canonical article title for a draft outside wiki_content/
+      --data-dir <PATH>
+      --output <PATH>           Write the batch to this project-relative file instead of stdout
+      --asserted-by <IDENTITY>  Provenance label stored in Exocore rows [default: wikitool]
+      --config <PATH>
+      --diagnostics             Print resolved runtime diagnostics
+      --format <FORMAT>         Output format: jsonl|json|text [default: jsonl] [possible values: jsonl, json, text]
+  -h, --help                    Print help
+```
+
+## article knowledge language
+
+```text
+Run Parsley controlled-language checks on article prose
+
+Usage: wikitool article knowledge language [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>  Article or draft wikitext file
+
+Options:
+      --project-root <PATH>
+      --title <TITLE>        Canonical article title for a draft outside wiki_content/
+      --command <COMMAND>    Parsley executable; defaults to WIKITOOL_PARSLEY or parsley
+      --data-dir <PATH>
+      --command-arg <ARG>    Additional argument passed to the Parsley executable
+      --config <PATH>
+      --diagnostics          Print resolved runtime diagnostics
+      --profile <PROFILE>    Parsley profile [default: encyclopedic]
+  -h, --help                 Print help
+```
+
+## article knowledge check
+
+```text
+Validate an Exocore evidence batch without writing to its store
+
+Usage: wikitool article knowledge check [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>  Article or draft wikitext file
+
+Options:
+      --project-root <PATH>
+      --title <TITLE>           Canonical article title for a draft outside wiki_content/
+      --command <COMMAND>       Exocore executable; defaults to WIKITOOL_EXOCORE or exocore
+      --data-dir <PATH>
+      --command-arg <ARG>       Argument placed before the Exocore subcommand, useful for bun scripts
+      --config <PATH>
+      --diagnostics             Print resolved runtime diagnostics
+      --root <PATH>             Existing Exocore vault to validate against; otherwise a temporary vault is initialized
+      --asserted-by <IDENTITY>  Provenance label passed to Exocore [default: wikitool]
+  -h, --help                    Print help
 ```
 
 ## lsp
