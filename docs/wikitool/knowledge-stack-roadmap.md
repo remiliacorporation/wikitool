@@ -26,6 +26,7 @@ The program is complete when all of the following are true.
 The current branch `feat/remilia-wiki-knowledge-stack` contains the first vertical slice in commit `5dec934`.
 
 - `article knowledge export` emits SDK-compatible Exocore JSONL.
+- `article knowledge batch` applies the existing article selector, writes one combined JSONL file, and records a manifest with per-article ids, hashes, and partial failures.
 - Article and URL note ids derive from SHA-256 values.
 - The article source path and exact source hash are retained.
 - MediaWiki references become URL work notes and quote-anchored `references` relations.
@@ -374,14 +375,14 @@ Exit criteria
 The next implementation slice should complete M0 and start M1.
 
 1. Choose the pilot article set and collect representative fixtures.
-2. Add Wikitool batch selection and a batch manifest.
-3. Add Parsley and SDK capability discovery commands.
-4. Add SDK compatibility fixtures for the current Wikitool rows.
-5. Add a portable evidence registry fixture and URL-only lead classification.
-6. Add Wikitool end-to-end tests for the batch command.
-7. Run the ten-article pilot in report-only mode.
-8. Review gaps and decide which source excerpts need intake.
-9. Add only the evidence relations that have verified locators.
+2. Add Parsley and SDK capability discovery commands.
+3. Add SDK compatibility fixtures for the current Wikitool rows.
+4. Add a portable evidence registry fixture and URL-only lead classification.
+5. Add Wikitool end-to-end tests for the batch command.
+6. Run the ten-article pilot in report-only mode.
+7. Review gaps and decide which source excerpts need intake.
+8. Add only the evidence relations that have verified locators.
+9. Assemble article improvement packets from the batch manifest.
 10. Publish the pilot report and approve the M2 exit criteria.
 
 ## Final definition of done

@@ -9,6 +9,7 @@ Wikitool remains the publication authority for Remilia Wiki. The knowledge comma
 - Revision-bound MediaWiki sync and publication receipts keep remote writes tied to exact bytes.
 - Article lint, safe fixes, scouting, ontology checks, interview ledgers and independent prose review cover the existing authoring workflow.
 - `article knowledge export` projects one article into deterministic SDK Exocore JSONL. Article and source ids derive from SHA-256 values, the original path and hash are retained, URL references become `work` notes, and reference relations carry verified quote anchors on those URL notes.
+- `article knowledge batch` applies the existing article selector to a title, path, title-file, or changed-article set, writes one combined JSONL file, and records a hash-bound manifest with per-article ids and partial failures.
 - `article knowledge language` strips presentation markup and sends paragraph items to Parsley. The report records the article hash, profile and invoked command so a controlled-language finding can be reviewed against the exact draft.
 - `article knowledge check` runs Exocore `type --dry-run` against a temporary or supplied vault. It emits the SDK receipt and leaves the vault unchanged.
 
@@ -43,6 +44,17 @@ exocore check --root /path/to/vault
 exocore pack --root /path/to/vault --target Topic
 exocore gaps --root /path/to/vault
 ```
+
+Export a selected article set with one manifest.
+
+```sh
+wikitool article knowledge batch \
+  --titles-file pilot-titles.txt \
+  --output .wikitool/knowledge/pilot.jsonl \
+  --manifest .wikitool/knowledge/pilot.json
+```
+
+The batch command preserves successful rows when one input cannot be read. Its manifest reports `ok`, `partial`, or `failed`, and the command exits nonzero for `partial` or `failed`.
 
 Run the Wikitool check first when the Exocore executable is supplied by a Bun checkout.
 

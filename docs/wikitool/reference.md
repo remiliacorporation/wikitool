@@ -2641,6 +2641,7 @@ Commands:
   export    Emit an SDK-compatible Exocore JSONL evidence batch
   language  Run Parsley controlled-language checks on article prose
   check     Validate an Exocore evidence batch without writing to its store
+  batch     Export a selected article set and write a hash-bound manifest
   help      Print this message or the help of the given subcommand(s)
 
 Options:
@@ -2715,6 +2716,31 @@ Options:
       --diagnostics             Print resolved runtime diagnostics
       --root <PATH>             Existing Exocore vault to validate against; otherwise a temporary vault is initialized
       --asserted-by <IDENTITY>  Provenance label passed to Exocore [default: wikitool]
+  -h, --help                    Print help
+```
+
+## article knowledge batch
+
+```text
+Export a selected article set and write a hash-bound manifest
+
+Usage: wikitool article knowledge batch [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  One article path under wiki_content/
+
+Options:
+      --project-root <PATH>
+      --title <TITLE>           Select a local article title
+      --data-dir <PATH>
+      --path <PATH>             Select an article path under wiki_content/
+      --config <PATH>
+      --titles-file <PATH>      Read one canonical page title per line
+      --changed                 Export the current changed main-namespace article set
+      --diagnostics             Print resolved runtime diagnostics
+      --output <PATH>           Project-relative combined Exocore JSONL output [default: .wikitool/knowledge/batch.jsonl]
+      --manifest <PATH>         Project-relative batch manifest output [default: .wikitool/knowledge/manifest.json]
+      --asserted-by <IDENTITY>  Provenance label stored in Exocore rows [default: wikitool]
   -h, --help                    Print help
 ```
 

@@ -312,6 +312,11 @@ const COMMAND_PURPOSES: &[(&str, Audience, &str)] = &[
         Agent,
         "Exocore dry-run validation of evidence graph rows",
     ),
+    (
+        "article knowledge batch",
+        Agent,
+        "batch Exocore export manifest hashes partial failures",
+    ),
     ("lsp generate-config", Operator, "editor language server"),
     ("lsp status", Operator, "editor language server"),
     ("lsp info", Operator, "editor language server"),

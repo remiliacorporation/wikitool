@@ -6,6 +6,120 @@ use std::fs;
 use serde_json::Value;
 use wikitest::harness::Project;
 
+#[test]
+fn knowledge_batch_writes_manifest_and_reuses_article_ids() {
+    let wt = Project::new(env!("CARGO_BIN_EXE_wikitool"));
+    wt.run(&["init", "--no-network"]).assert_code(0);
+    fs::create_dir_all(wt.path().join("wiki_content/Main")).expect("content dir");
+    fs::write(
+        wt.path().join("wiki_content/Main/Alpha.wiki"),
+        "Alpha has a source.<ref>https://example.test/alpha</ref>\n",
+    )
+    .expect("alpha");
+    fs::write(
+        wt.path().join("wiki_content/Main/Beta.wiki"),
+        "Beta has a source.<ref>https://example.test/beta</ref>\n",
+    )
+    .expect("beta");
+
+    let first = wt.run(&[
+        "article",
+        "knowledge",
+        "batch",
+        "--path",
+        "wiki_content/Main/Alpha.wiki",
+        "--path",
+        "wiki_content/Main/Beta.wiki",
+        "--output",
+        ".wikitool/knowledge/pilot.jsonl",
+        "--manifest",
+        ".wikitool/knowledge/pilot.json",
+    ]);
+    first
+        .assert_code(0)
+        .assert_stdout_contains("knowledge batch: status=ok articles=2/2 items=6 failures=0");
+    let first_manifest: Value =
+        serde_json::from_str(&wt.read(".wikitool/knowledge/pilot.json")).expect("first manifest");
+    assert_eq!(first_manifest["status"], "ok");
+    assert_eq!(first_manifest["target_count"], 2);
+    assert_eq!(first_manifest["article_count"], 2);
+    assert_eq!(first_manifest["item_count"], 6);
+    assert_eq!(first_manifest["failures"], Value::Array(Vec::new()));
+    assert_eq!(
+        wt.read(".wikitool/knowledge/pilot.jsonl").lines().count(),
+        6
+    );
+
+    let second = wt.run(&[
+        "article",
+        "knowledge",
+        "batch",
+        "--path",
+        "wiki_content/Main/Alpha.wiki",
+        "--path",
+        "wiki_content/Main/Beta.wiki",
+        "--output",
+        ".wikitool/knowledge/pilot.jsonl",
+        "--manifest",
+        ".wikitool/knowledge/pilot.json",
+    ]);
+    second.assert_code(0);
+    let second_manifest: Value =
+        serde_json::from_str(&wt.read(".wikitool/knowledge/pilot.json")).expect("second manifest");
+    assert_eq!(
+        first_manifest["jsonl_sha256"],
+        second_manifest["jsonl_sha256"]
+    );
+    assert_eq!(first_manifest["articles"], second_manifest["articles"]);
+}
+
+#[test]
+fn knowledge_batch_records_partial_read_failures_and_keeps_good_rows() {
+    let wt = Project::new(env!("CARGO_BIN_EXE_wikitool"));
+    wt.run(&["init", "--no-network"]).assert_code(0);
+    fs::create_dir_all(wt.path().join("wiki_content/Main")).expect("content dir");
+    fs::write(
+        wt.path().join("wiki_content/Main/Good.wiki"),
+        "Good article.<ref>https://example.test/good</ref>\n",
+    )
+    .expect("good");
+    fs::write(
+        wt.path().join("wiki_content/Main/Bad.wiki"),
+        [0xff, 0xfe, 0xfd, 0x00],
+    )
+    .expect("bad bytes");
+
+    let result = wt.run(&[
+        "article",
+        "knowledge",
+        "batch",
+        "--path",
+        "wiki_content/Main/Good.wiki",
+        "--path",
+        "wiki_content/Main/Bad.wiki",
+        "--output",
+        ".wikitool/knowledge/partial.jsonl",
+        "--manifest",
+        ".wikitool/knowledge/partial.json",
+    ]);
+    result
+        .assert_code(1)
+        .assert_stdout_contains("knowledge batch: status=partial articles=1/2 items=3 failures=1");
+    let manifest: Value = serde_json::from_str(&wt.read(".wikitool/knowledge/partial.json"))
+        .expect("partial manifest");
+    assert_eq!(manifest["status"], "partial");
+    assert_eq!(manifest["failure_count"], 1);
+    assert_eq!(manifest["articles"].as_array().expect("articles").len(), 1);
+    assert_eq!(
+        manifest["failures"][0]["relative_path"],
+        "wiki_content/Main/Bad.wiki"
+    );
+    assert_eq!(
+        wt.read(".wikitool/knowledge/partial.jsonl").lines().count(),
+        3
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn knowledge_export_and_exocore_check_preserve_source_hashes() {

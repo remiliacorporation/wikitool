@@ -18,6 +18,10 @@ use wikitool_core::support::{atomic_write, compute_sha256};
 use crate::RuntimeOptions;
 use crate::cli_support::{normalize_path, resolve_runtime_paths};
 
+use super::selection::{
+    ArticleTargetSelection, article_selection_from_args, resolve_article_targets,
+};
+
 #[derive(Debug, Args)]
 pub(crate) struct ArticleKnowledgeArgs {
     #[command(subcommand)]
@@ -32,6 +36,8 @@ enum ArticleKnowledgeSubcommand {
     Language(ArticleKnowledgeLanguageArgs),
     #[command(about = "Validate an Exocore evidence batch without writing to its store")]
     Check(ArticleKnowledgeCheckArgs),
+    #[command(about = "Export a selected article set and write a hash-bound manifest")]
+    Batch(ArticleKnowledgeBatchArgs),
 }
 
 #[derive(Debug, Args)]
@@ -126,6 +132,53 @@ struct ArticleKnowledgeCheckArgs {
     asserted_by: String,
 }
 
+#[derive(Debug, Args)]
+struct ArticleKnowledgeBatchArgs {
+    #[arg(value_name = "PATH", help = "One article path under wiki_content/")]
+    path: Option<PathBuf>,
+    #[arg(
+        long = "title",
+        value_name = "TITLE",
+        help = "Select a local article title"
+    )]
+    titles: Vec<String>,
+    #[arg(
+        long = "path",
+        value_name = "PATH",
+        help = "Select an article path under wiki_content/"
+    )]
+    paths: Vec<PathBuf>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Read one canonical page title per line"
+    )]
+    titles_file: Option<PathBuf>,
+    #[arg(long, help = "Export the current changed main-namespace article set")]
+    changed: bool,
+    #[arg(
+        long,
+        value_name = "PATH",
+        default_value = ".wikitool/knowledge/batch.jsonl",
+        help = "Project-relative combined Exocore JSONL output"
+    )]
+    output: PathBuf,
+    #[arg(
+        long,
+        value_name = "PATH",
+        default_value = ".wikitool/knowledge/manifest.json",
+        help = "Project-relative batch manifest output"
+    )]
+    manifest: PathBuf,
+    #[arg(
+        long,
+        value_name = "IDENTITY",
+        default_value = "wikitool",
+        help = "Provenance label stored in Exocore rows"
+    )]
+    asserted_by: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum KnowledgeOutputFormat {
     Jsonl,
@@ -156,6 +209,40 @@ struct KnowledgeCheckReport {
     receipt: Value,
 }
 
+#[derive(Debug, Serialize)]
+struct KnowledgeBatchManifest {
+    schema: &'static str,
+    generated_at: String,
+    project_root: String,
+    adapter_id: String,
+    asserted_by: String,
+    selection: ArticleTargetSelection,
+    output_path: String,
+    jsonl_sha256: String,
+    target_count: usize,
+    article_count: usize,
+    item_count: usize,
+    failure_count: usize,
+    status: &'static str,
+    articles: Vec<KnowledgeBatchArticle>,
+    failures: Vec<KnowledgeBatchFailure>,
+}
+
+#[derive(Debug, Serialize)]
+struct KnowledgeBatchArticle {
+    title: String,
+    relative_path: String,
+    article_id: String,
+    source_hash: String,
+    item_count: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct KnowledgeBatchFailure {
+    relative_path: String,
+    error: String,
+}
+
 pub(crate) fn run_article_knowledge(
     runtime: &RuntimeOptions,
     args: ArticleKnowledgeArgs,
@@ -164,6 +251,7 @@ pub(crate) fn run_article_knowledge(
         ArticleKnowledgeSubcommand::Export(args) => run_export(runtime, args),
         ArticleKnowledgeSubcommand::Language(args) => run_language(runtime, args),
         ArticleKnowledgeSubcommand::Check(args) => run_check(runtime, args),
+        ArticleKnowledgeSubcommand::Batch(args) => run_batch(runtime, args),
     }
 }
 
@@ -396,6 +484,108 @@ fn run_check(runtime: &RuntimeOptions, args: ArticleKnowledgeCheckArgs) -> Resul
             "Exocore rejected the knowledge batch: {}",
             command_failure_text(&output.stderr, &output.stdout)
         )
+    }
+    Ok(())
+}
+
+fn run_batch(runtime: &RuntimeOptions, args: ArticleKnowledgeBatchArgs) -> Result<()> {
+    let paths = resolve_runtime_paths(runtime)?;
+    let selection = article_selection_from_args(
+        &args.titles,
+        &args.paths,
+        args.titles_file.as_ref(),
+        args.changed,
+    )?;
+    let target_paths = resolve_article_targets(&paths, args.path.as_deref(), &selection, false)?;
+    let output_path = resolve_project_output(&paths, &args.output)?;
+    let manifest_path = resolve_project_output(&paths, &args.manifest)?;
+    if output_path == manifest_path {
+        bail!("batch --output and --manifest must be different files");
+    }
+    let adapter = load_site_adapter(&paths)?;
+    let mut jsonl = String::new();
+    let mut articles = Vec::new();
+    let mut failures = Vec::new();
+
+    for relative_path in &target_paths {
+        let input = paths.project_root.join(relative_path);
+        let result = (|| -> Result<KnowledgeBatchArticle> {
+            let wikitext = fs::read_to_string(&input)
+                .with_context(|| format!("failed to read {}", normalize_path(&input)))?;
+            let title = relative_path_to_title(&paths, relative_path)?;
+            let batch = build_exocore_batch(
+                &title,
+                relative_path,
+                &wikitext,
+                &args.asserted_by,
+                &adapter.adapter_id,
+            );
+            jsonl.push_str(&render_exocore_jsonl(&batch));
+            Ok(KnowledgeBatchArticle {
+                title,
+                relative_path: relative_path.clone(),
+                article_id: batch.article_id,
+                source_hash: batch.source_hash,
+                item_count: batch.items.len(),
+            })
+        })();
+        match result {
+            Ok(article) => articles.push(article),
+            Err(error) => failures.push(KnowledgeBatchFailure {
+                relative_path: relative_path.clone(),
+                error: format!("{error:#}"),
+            }),
+        }
+    }
+
+    let jsonl_sha256 = compute_sha256(&jsonl);
+    atomic_write(&output_path, jsonl.as_bytes())?;
+    let status = if failures.is_empty() {
+        "ok"
+    } else if articles.is_empty() {
+        "failed"
+    } else {
+        "partial"
+    };
+    let manifest = KnowledgeBatchManifest {
+        schema: "wikitool.knowledge-manifest@1",
+        generated_at: wikitool_core::support::now_iso8601_utc(),
+        project_root: normalize_path(&paths.project_root),
+        adapter_id: adapter.adapter_id,
+        asserted_by: args.asserted_by,
+        selection,
+        output_path: output_path
+            .strip_prefix(&paths.project_root)
+            .map(normalize_path)
+            .unwrap_or_else(|_| normalize_path(&output_path)),
+        jsonl_sha256,
+        target_count: target_paths.len(),
+        article_count: articles.len(),
+        item_count: articles.iter().map(|article| article.item_count).sum(),
+        failure_count: failures.len(),
+        status,
+        articles,
+        failures,
+    };
+    atomic_write(
+        &manifest_path,
+        format!("{}\n", serde_json::to_string_pretty(&manifest)?).as_bytes(),
+    )?;
+    println!(
+        "knowledge batch: status={} articles={}/{} items={} failures={} output={} manifest={}",
+        manifest.status,
+        manifest.article_count,
+        manifest.target_count,
+        manifest.item_count,
+        manifest.failure_count,
+        normalize_path(&output_path),
+        normalize_path(&manifest_path),
+    );
+    if !manifest.failures.is_empty() {
+        bail!(
+            "knowledge batch completed with {} failure(s)",
+            manifest.failure_count
+        );
     }
     Ok(())
 }
