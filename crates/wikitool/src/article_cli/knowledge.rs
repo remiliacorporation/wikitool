@@ -8,7 +8,9 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand, ValueEnum};
 use serde::Serialize;
 use serde_json::Value;
-use wikitool_core::evidence::{build_evidence_registry, verify_evidence_registry};
+use wikitool_core::evidence::{
+    RcaseEvidenceExport, build_evidence_registry, import_rcase_export, verify_evidence_registry,
+};
 use wikitool_core::filesystem::{
     relative_path_to_title, validate_project_path, validate_scoped_path,
 };
@@ -43,6 +45,8 @@ enum ArticleKnowledgeSubcommand {
     Evidence(ArticleKnowledgeEvidenceArgs),
     #[command(about = "Verify local evidence records against their locators")]
     EvidenceVerify(ArticleKnowledgeEvidenceVerifyArgs),
+    #[command(about = "Import a read-only portable rcase evidence export")]
+    EvidenceImportRcase(ArticleKnowledgeEvidenceImportRcaseArgs),
 }
 
 #[derive(Debug, Args)]
@@ -220,6 +224,18 @@ struct ArticleKnowledgeEvidenceVerifyArgs {
     output: Option<PathBuf>,
 }
 
+#[derive(Debug, Args)]
+struct ArticleKnowledgeEvidenceImportRcaseArgs {
+    #[arg(value_name = "PATH", help = "Portable rcase evidence export JSON")]
+    file: PathBuf,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Write the imported registry JSON to this project-relative file"
+    )]
+    output: PathBuf,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum KnowledgeOutputFormat {
     Jsonl,
@@ -297,6 +313,9 @@ pub(crate) fn run_article_knowledge(
         ArticleKnowledgeSubcommand::Batch(args) => run_batch(runtime, args),
         ArticleKnowledgeSubcommand::Evidence(args) => run_evidence(runtime, args),
         ArticleKnowledgeSubcommand::EvidenceVerify(args) => run_evidence_verify(runtime, args),
+        ArticleKnowledgeSubcommand::EvidenceImportRcase(args) => {
+            run_evidence_import_rcase(runtime, args)
+        }
     }
 }
 
@@ -732,6 +751,30 @@ fn run_evidence_verify(
     {
         bail!("evidence verification has unresolved or unverified records");
     }
+    Ok(())
+}
+
+fn run_evidence_import_rcase(
+    runtime: &RuntimeOptions,
+    args: ArticleKnowledgeEvidenceImportRcaseArgs,
+) -> Result<()> {
+    let paths = resolve_runtime_paths(runtime)?;
+    let input = resolve_input(&paths, &args.file)?;
+    let raw = fs::read_to_string(&input)
+        .with_context(|| format!("failed to read {}", normalize_path(&input)))?;
+    let export: RcaseEvidenceExport = serde_json::from_str(&raw)
+        .with_context(|| format!("invalid rcase evidence export {}", normalize_path(&input)))?;
+    let registry = import_rcase_export(export).map_err(|error| anyhow::anyhow!(error))?;
+    let destination = resolve_project_output(&paths, &args.output)?;
+    atomic_write(
+        &destination,
+        format!("{}\n", serde_json::to_string_pretty(&registry)?).as_bytes(),
+    )?;
+    println!(
+        "knowledge evidence import-rcase: {} records={}",
+        normalize_path(&destination),
+        registry.records.len()
+    );
     Ok(())
 }
 

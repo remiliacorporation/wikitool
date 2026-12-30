@@ -342,3 +342,52 @@ fn knowledge_evidence_verify_reports_local_quote_status() {
     .assert_json("/schema", "wikitool.evidence-verification@1")
     .assert_json_item("/records", "/status", "verified");
 }
+
+#[test]
+fn knowledge_evidence_import_rcase_is_read_only_and_maps_verified_quotes() {
+    let wt = Project::new(env!("CARGO_BIN_EXE_wikitool"));
+    wt.run(&["init", "--no-network"]).assert_code(0);
+    fs::create_dir_all(wt.path().join(".wikitool/knowledge")).expect("knowledge dir");
+    fs::write(
+        wt.path().join(".wikitool/knowledge/rcase-export.json"),
+        serde_json::json!({
+            "schema": "rcase.evidence-export@1",
+            "article_id": "wikitool:article:test",
+            "title": "Topic",
+            "relative_path": "wiki_content/Main/Topic.wiki",
+            "article_source_hash": "article-hash",
+            "sources": [{
+                "id": "s:record",
+                "family": "record",
+                "status": "reviewed",
+                "locator": {"kind": "file", "value": "record/source.txt"},
+                "source_hash": "source-hash",
+                "notes": "read-only fixture"
+            }],
+            "quotes": [{
+                "id": "q:1",
+                "source_id": "s:record",
+                "text": "A verified quote",
+                "confidence": "verified",
+                "notes": ""
+            }]
+        })
+        .to_string(),
+    )
+    .expect("rcase export");
+
+    wt.run(&[
+        "article",
+        "knowledge",
+        "evidence-import-rcase",
+        ".wikitool/knowledge/rcase-export.json",
+        "--output",
+        ".wikitool/knowledge/imported.json",
+    ])
+    .assert_code(0);
+    let imported: Value = serde_json::from_str(&wt.read(".wikitool/knowledge/imported.json"))
+        .expect("imported registry");
+    assert_eq!(imported["schema"], "wikitool.evidence-registry@1");
+    assert_eq!(imported["records"][0]["id"], "rcase:quote:q:1");
+    assert_eq!(imported["records"][0]["status"], "verified");
+}

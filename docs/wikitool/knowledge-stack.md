@@ -14,6 +14,7 @@ Wikitool remains the publication authority for Remilia Wiki. The knowledge comma
 - `article knowledge check` runs Exocore `type --dry-run` against a temporary or supplied vault. It emits the SDK receipt and leaves the vault unchanged.
 - `article knowledge evidence` emits a portable evidence registry. URL-only references are marked `source_lead` until a source adapter verifies a locator and quote.
 - `article knowledge evidence-verify` checks local file locators, source hashes, and exact quote text. It returns `verified`, `missing_source`, `stale_source`, or `quote_mismatch` records and fails when any record remains unresolved.
+- `article knowledge evidence-import-rcase` consumes a portable `rcase.evidence-export@1` JSON file and writes Wikitool registry rows. The import is read-only with respect to the rcase corpus.
 
 ## Controlled-language review
 
