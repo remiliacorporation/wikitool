@@ -1,0 +1,90 @@
+{
+  "schema": "wikitool.knowledge-toolchain@1",
+  "recorded_at": "2026-12-30",
+  "status": "candidate",
+  "purpose": "Reproduce the Remilia article knowledge pipeline without changing publication authority.",
+  "runtime": {
+    "bun": "1.5.0",
+    "rustc": "1.99.1",
+    "cargo": "1.99.1"
+  },
+  "components": [
+    {
+      "name": "wikitool",
+      "version": "0.12.0",
+      "integration_revision": "c56ac1f7129d4b0cd32fa73c2e82ad3676733ae0",
+      "role": "publication authority and exact-byte provenance owner",
+      "contracts": [
+        "wikitool.knowledge-batch@1",
+        "wikitool.knowledge-manifest@1",
+        "wikitool.article-language-report@1",
+        "wikitool.article-knowledge-check@1",
+        "wikitool.evidence-registry@1",
+        "wikitool.evidence-verification@1",
+        "wikitool.article-improvement-packet@1"
+      ]
+    },
+    {
+      "name": "parsley",
+      "version": "development",
+      "integration_revision": "40da435f56112f4ab1be12dfd070621ca66052a6",
+      "role": "controlled-language findings",
+      "profile": "encyclopedic",
+      "profile_sha256": "e80fade84e5876f0f97d02ef12a145900383a57f9315efabed8c3df1fb689978",
+      "version_contract": "parsley.version/1",
+      "version_receipt_sha256": "a23e355ebd1dac7b0ceb11bbe88ae232b033e9df278ba873e78cdda05bde2235"
+    },
+    {
+      "name": "remilia-sdk-notes",
+      "version": "0.1.9",
+      "integration_revision": "32265c0029fb3ad4dfaa9881bcb904339585eefd",
+      "role": "typed Exocore notes, relations, receipts, packs, and gaps",
+      "capability_contract": "exocore.capabilities@1",
+      "capability_receipt_sha256": "8804e0a18d02c3509b81ce024a7897224aa31da9ae42cbded8880cfa8452df7b",
+      "note_schema": "exocore.note@1",
+      "relation_schema": "exocore.relation@1",
+      "receipt_schema": "exocore.receipt@1",
+      "required_features": [
+        "type.dry-run",
+        "type.idempotent-deduplication",
+        "type.quote-resolution",
+        "check.quote-reverification",
+        "query.fts5",
+        "pack.character-budget",
+        "gaps.coverage-ledger"
+      ]
+    },
+    {
+      "name": "rcase-portable-adapter",
+      "version": "1",
+      "role": "optional read-only evidence import",
+      "export_contract": "rcase.evidence-export@1",
+      "observed_source_revision": "278e0e37d71ce2faa0b2984b88aeebd8f19a7ee6",
+      "runtime_dependency": false
+    }
+  ],
+  "rollout_evidence": {
+    "corpus": "/Users/soleva/dev/wiki",
+    "mode": "report-only",
+    "article_count": 967,
+    "exocore_rows": 5199,
+    "parsley_paragraph_count": 17586,
+    "manifest_sha256": "a99d32eba58af91024f03ac4e58c0b50bcf6cdfc7e27dd2e6a77c69329bb30ce",
+    "jsonl_sha256": "7b92285fdbc85b54fa761047b6fb254171dd08cc7f22ab64b145b2a8d6b72c3a",
+    "report_sha256": "b5873eac45bdb411f1b3db9a5041c0f995b0ed199b992c3255a4fe3112a8d7ab",
+    "export_failures": 0,
+    "exocore_dry_run_errors": 0,
+    "exocore_check_errors": 0,
+    "exocore_contradictions": 0,
+    "parsley_findings": 0,
+    "publication_acceptance": "unchanged",
+    "receipt_count": 967,
+    "receipt_schema": "wikitool.article-knowledge-receipt@1",
+    "packet_index_sha256": "49496bf72d4e0b592c0b98728c1df6d693687fa6e4388caa18d38587399f775c",
+    "packet_count": 967,
+    "packet_error_count": 0,
+    "packet_disposition_counts": {
+      "needs-source": 967
+    }
+  }
+}

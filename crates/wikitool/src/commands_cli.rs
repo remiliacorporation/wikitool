@@ -297,6 +297,46 @@ const COMMAND_PURPOSES: &[(&str, Audience, &str)] = &[
     ("article lint", Agent, "check draft errors warnings"),
     ("article fix", Agent, "autofix safe"),
     ("article promote", Agent, "move draft publish"),
+    (
+        "article knowledge export",
+        Agent,
+        "Exocore JSONL evidence graph source hashes references",
+    ),
+    (
+        "article knowledge language",
+        Agent,
+        "Parsley controlled language prose clarity",
+    ),
+    (
+        "article knowledge check",
+        Agent,
+        "Exocore dry-run validation of evidence graph rows",
+    ),
+    (
+        "article knowledge batch",
+        Agent,
+        "batch Exocore export manifest hashes partial failures",
+    ),
+    (
+        "article knowledge evidence",
+        Agent,
+        "article citation registry source leads evidence locators",
+    ),
+    (
+        "article knowledge evidence-verify",
+        Agent,
+        "verify local source quotes hashes stale evidence",
+    ),
+    (
+        "article knowledge evidence-import-rcase",
+        Agent,
+        "import portable rcase citation evidence read-only",
+    ),
+    (
+        "article knowledge packet",
+        Agent,
+        "assemble article review packet findings gaps contradictions",
+    ),
     ("lsp generate-config", Operator, "editor language server"),
     ("lsp status", Operator, "editor language server"),
     ("lsp info", Operator, "editor language server"),
