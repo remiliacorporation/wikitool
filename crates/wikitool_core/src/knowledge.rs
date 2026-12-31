@@ -42,7 +42,6 @@ pub fn build_exocore_batch(
     let source_hash = compute_sha256(wikitext);
     let article_id = format!("wikitool:article:{source_hash}");
     let plain_text = plain_article_text(wikitext);
-    let now = crate::support::now_iso8601_utc();
     let mut items = Vec::new();
     items.push(json!({
         "schema": EXOCORE_NOTE_SCHEMA,
@@ -55,8 +54,6 @@ pub fn build_exocore_batch(
         "tags": ["wiki", adapter_id, "article"],
         "regime": "owner",
         "assertedBy": asserted_by,
-        "createdAt": now,
-        "updatedAt": now,
     }));
 
     for (index, url) in extract_reference_urls(wikitext).into_iter().enumerate() {
@@ -73,8 +70,6 @@ pub fn build_exocore_batch(
             "tags": ["source", "url"],
             "regime": "imported",
             "assertedBy": asserted_by,
-            "createdAt": now,
-            "updatedAt": now,
         }));
         items.push(json!({
             "schema": EXOCORE_RELATION_SCHEMA,
@@ -90,7 +85,6 @@ pub fn build_exocore_batch(
             "position": index,
             "regime": "owner",
             "assertedBy": asserted_by,
-            "createdAt": now,
         }));
     }
 

@@ -317,6 +317,26 @@ const COMMAND_PURPOSES: &[(&str, Audience, &str)] = &[
         Agent,
         "batch Exocore export manifest hashes partial failures",
     ),
+    (
+        "article knowledge evidence",
+        Agent,
+        "article citation registry source leads evidence locators",
+    ),
+    (
+        "article knowledge evidence-verify",
+        Agent,
+        "verify local source quotes hashes stale evidence",
+    ),
+    (
+        "article knowledge evidence-import-rcase",
+        Agent,
+        "import portable rcase citation evidence read-only",
+    ),
+    (
+        "article knowledge packet",
+        Agent,
+        "assemble article review packet findings gaps contradictions",
+    ),
     ("lsp generate-config", Operator, "editor language server"),
     ("lsp status", Operator, "editor language server"),
     ("lsp info", Operator, "editor language server"),

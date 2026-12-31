@@ -1,0 +1,81 @@
+{
+  "schema": "wikitool.knowledge-release-candidate@1",
+  "recorded_at": "2026-12-30",
+  "status": "candidate",
+  "toolchain_sha256": "338ebf2b65c39deb637cc7ccf4c48b595a304fc6498bf06be8672d195509871d",
+  "revisions": {
+    "wikitool": "c56ac1f7129d4b0cd32fa73c2e82ad3676733ae0",
+    "parsley": "40da435f56112f4ab1be12dfd070621ca66052a6",
+    "remilia_sdk_notes": "32265c0029fb3ad4dfaa9881bcb904339585eefd"
+  },
+  "checks": [
+    {
+      "name": "wikitool_workspace_tests",
+      "command": "lm-run cargo test --workspace",
+      "status": "passed",
+      "evidence": "All workspace unit, integration, and doc tests passed, including 9 knowledge CLI tests and the runtime path portability test."
+    },
+    {
+      "name": "wikitool_clippy",
+      "command": "lm-run cargo clippy --workspace --all-targets -- -D warnings",
+      "status": "passed"
+    },
+    {
+      "name": "parsley_caller_contract",
+      "command": "bun test test/cli.test.ts",
+      "status": "passed",
+      "evidence": "45 passed, 0 failed."
+    },
+    {
+      "name": "parsley_typecheck",
+      "command": "bun run typecheck",
+      "status": "passed",
+      "evidence": "No type errors in 112 files."
+    },
+    {
+      "name": "sdk_wiki_compatibility",
+      "command": "bun test packages/notes/test/wikitool-compat.test.ts packages/notes/test/exocore-cli-conform.test.ts --timeout 60000",
+      "status": "passed",
+      "evidence": "5 passed, 0 failed."
+    },
+    {
+      "name": "sdk_capability_drift_guard",
+      "command": "cargo test -p wikitool --test knowledge_cli knowledge_check_fails_closed_when_exocore_capabilities_are_incompatible",
+      "status": "passed",
+      "evidence": "Wikitool refuses an Exocore binary with an unsupported capability contract before validation."
+    },
+    {
+      "name": "sdk_notes_typecheck",
+      "command": "bun check -p tsconfig.json --no-script -i --tsBuildInfoFile=node_modules/.cache/bun-check/tsconfig.tsbuildinfo",
+      "status": "passed",
+      "evidence": "No type errors in 79 files."
+    },
+    {
+      "name": "full_corpus_rollout",
+      "status": "passed",
+      "evidence": "967 articles, 5,199 Exocore rows, 967 receipts, 967 packet-index entries, 0 export failures, 0 Exocore errors, 0 contradictions, 0 Parsley findings, and unchanged publication acceptance."
+    },
+    {
+      "name": "deterministic_rerun",
+      "status": "passed",
+      "evidence": "The full-corpus JSONL hash remained 7b92285fdbc85b54fa761047b6fb254171dd08cc7f22ab64b145b2a8d6b72c3a on a second unchanged run."
+    }
+  ],
+  "rollback_rehearsal": {
+    "status": "documented",
+    "derived_roots": [
+      ".wikitool/knowledge",
+      "disposable Exocore vault"
+    ],
+    "preserved_authority": [
+      "wiki article bytes",
+      "sync history",
+      "acceptance databases"
+    ],
+    "procedure": "Delete only derived knowledge artifacts, restore an SDK vault from its own receipt when needed, and rerun the pinned candidate."
+  },
+  "release_gates_remaining": [
+    "Run version-drift CI on the eventual published heads.",
+    "Obtain normal authoring rollout approval while keeping publication acceptance unchanged."
+  ]
+}

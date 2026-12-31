@@ -46,6 +46,18 @@ fn knowledge_batch_writes_manifest_and_reuses_article_ids() {
     assert_eq!(first_manifest["article_count"], 2);
     assert_eq!(first_manifest["item_count"], 6);
     assert_eq!(first_manifest["failures"], Value::Array(Vec::new()));
+    let receipt_path = first_manifest["articles"][0]["receipt_path"]
+        .as_str()
+        .expect("article receipt path");
+    let receipt: Value = serde_json::from_str(&wt.read(receipt_path)).expect("article receipt");
+    assert_eq!(receipt["schema"], "wikitool.article-knowledge-receipt@1");
+    assert_eq!(receipt["status"], "ok");
+    assert_eq!(
+        receipt["source_hash"],
+        first_manifest["articles"][0]["source_hash"]
+    );
+    assert_eq!(receipt["item_count"], 3);
+    let receipt_bytes = wt.read(receipt_path);
     assert_eq!(
         wt.read(".wikitool/knowledge/pilot.jsonl").lines().count(),
         6
@@ -72,6 +84,7 @@ fn knowledge_batch_writes_manifest_and_reuses_article_ids() {
         second_manifest["jsonl_sha256"]
     );
     assert_eq!(first_manifest["articles"], second_manifest["articles"]);
+    assert_eq!(wt.read(receipt_path), receipt_bytes);
 }
 
 #[test]

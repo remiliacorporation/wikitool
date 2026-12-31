@@ -303,6 +303,7 @@ struct KnowledgeBatchManifest {
     asserted_by: String,
     selection: ArticleTargetSelection,
     output_path: String,
+    receipts_dir: String,
     jsonl_sha256: String,
     target_count: usize,
     article_count: usize,
@@ -320,6 +321,20 @@ struct KnowledgeBatchArticle {
     article_id: String,
     source_hash: String,
     item_count: usize,
+    receipt_path: String,
+}
+
+#[derive(Debug, Serialize)]
+struct KnowledgeArticleReceipt {
+    schema: &'static str,
+    status: &'static str,
+    title: String,
+    relative_path: String,
+    article_id: String,
+    source_hash: String,
+    item_count: usize,
+    adapter_id: String,
+    asserted_by: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -630,6 +645,10 @@ fn run_batch(runtime: &RuntimeOptions, args: ArticleKnowledgeBatchArgs) -> Resul
     let mut jsonl = String::new();
     let mut articles = Vec::new();
     let mut failures = Vec::new();
+    let receipts_dir = manifest_path
+        .parent()
+        .context("batch manifest path has no parent directory")?
+        .join("receipts");
 
     for relative_path in &target_paths {
         let input = paths.project_root.join(relative_path);
@@ -644,6 +663,27 @@ fn run_batch(runtime: &RuntimeOptions, args: ArticleKnowledgeBatchArgs) -> Resul
                 &args.asserted_by,
                 &adapter.adapter_id,
             );
+            let receipt_key = compute_sha256(&format!("{}\n{}", relative_path, batch.source_hash));
+            let receipt_path = receipts_dir.join(format!("{receipt_key}.json"));
+            let receipt_relative_path = receipt_path
+                .strip_prefix(&paths.project_root)
+                .map(normalize_path)
+                .unwrap_or_else(|_| normalize_path(&receipt_path));
+            let receipt = KnowledgeArticleReceipt {
+                schema: "wikitool.article-knowledge-receipt@1",
+                status: "ok",
+                title: title.clone(),
+                relative_path: relative_path.clone(),
+                article_id: batch.article_id.clone(),
+                source_hash: batch.source_hash.clone(),
+                item_count: batch.items.len(),
+                adapter_id: adapter.adapter_id.clone(),
+                asserted_by: args.asserted_by.clone(),
+            };
+            atomic_write(
+                &receipt_path,
+                format!("{}\n", serde_json::to_string_pretty(&receipt)?).as_bytes(),
+            )?;
             jsonl.push_str(&render_exocore_jsonl(&batch));
             Ok(KnowledgeBatchArticle {
                 title,
@@ -651,6 +691,7 @@ fn run_batch(runtime: &RuntimeOptions, args: ArticleKnowledgeBatchArgs) -> Resul
                 article_id: batch.article_id,
                 source_hash: batch.source_hash,
                 item_count: batch.items.len(),
+                receipt_path: receipt_relative_path,
             })
         })();
         match result {
@@ -682,6 +723,10 @@ fn run_batch(runtime: &RuntimeOptions, args: ArticleKnowledgeBatchArgs) -> Resul
             .strip_prefix(&paths.project_root)
             .map(normalize_path)
             .unwrap_or_else(|_| normalize_path(&output_path)),
+        receipts_dir: receipts_dir
+            .strip_prefix(&paths.project_root)
+            .map(normalize_path)
+            .unwrap_or_else(|_| normalize_path(&receipts_dir)),
         jsonl_sha256,
         target_count: target_paths.len(),
         article_count: articles.len(),

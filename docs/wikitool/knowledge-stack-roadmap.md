@@ -13,6 +13,7 @@ The program is complete when all of the following are true.
 - Every selected article can produce a revision-bound evidence batch with a stable article identity and source hashes.
 - Every batch can pass SDK Exocore schema, relation, and quote-anchor validation before ingestion.
 - Every article can run through a configured Parsley controlled-language profile with findings tied to the exact source hash.
+- Every successful batch article has a deterministic receipt that points back to its exact source hash and derived rows.
 - Every article has a durable coverage record that distinguishes sourced claims, open gaps, contradictions, and language findings.
 - A batch of articles can be reviewed and regenerated without changing identities for unchanged bytes.
 - Wikitool publication still requires its existing exact-content acceptance path.
@@ -32,17 +33,19 @@ The current branch `feat/remilia-wiki-knowledge-stack` contains the first vertic
 - MediaWiki references become URL work notes and quote-anchored `references` relations.
 - `article knowledge language` projects article paragraphs into Parsley input and records a hash-bound report.
 - `article knowledge check` runs Exocore `type --dry-run` against a temporary or supplied vault.
+- `article knowledge evidence` and `article knowledge evidence-verify` produce a portable registry and fail-closed local quote checks.
+- `article knowledge packet` assembles a hash-bound review packet, while the full-corpus rollout retains one receipt and one packet-index entry per article.
 - Operator documentation and the generated CLI reference are present.
 
 The current slice intentionally leaves claim-level source entailment to future evidence work. Exocore may still report article-level open gaps after a valid export.
 
 ### Parsley
 
-Parsley is a standalone Bun package with built-in profiles, deterministic rules, JSON and JSONL output, schema emission, scoring, verification, and extractor routes. The article bridge currently uses paragraph JSON and the `encyclopedic` profile. A production integration still needs a versioned caller contract, profile selection policy, and a compatibility fixture suite.
+Parsley is a standalone Bun package with built-in profiles, deterministic rules, JSON and JSONL output, schema emission, scoring, verification, and extractor routes. The candidate article bridge uses a versioned paragraph contract, the `encyclopedic` profile, source-bound metadata, and a compatibility fixture suite. The profile selection policy uses `encyclopedic` as the ordinary-article default and keeps overrides explicit.
 
 ### remilia-sdk Notes and Exocore
 
-The Notes package owns `exocore.note@1`, `exocore.relation@1`, receipts, quote selector resolution, ingestion, checking, querying, packs, and gaps. The current Wikitool bridge has been validated against the real CLI. The SDK side still needs a documented consumer contract for wiki-originated rows and a compatibility policy for future schema versions.
+The Notes package owns `exocore.note@1`, `exocore.relation@1`, receipts, quote selector resolution, ingestion, checking, querying, packs, and gaps. The current Wikitool bridge has been validated against the real CLI. The candidate consumer contract and future-schema policy are recorded in the compatibility matrix and enforced by capability preflight.
 
 The first compatibility slice is now prepared on the clean SDK branch
 `feat/wiki-exocore-compat`. It adds `exocore capabilities --json`, explicit
@@ -79,13 +82,15 @@ Deliverables
 - Add batch selection for `wiki_content`, drafts, changed articles, title lists, and scoped paths.
 - Preserve export metadata such as revision id and source URL when the input carries a Wikitool export header.
 - Emit a stable batch manifest with article count, source hashes, adapter identity, and tool versions.
-- Add a durable local receipt for each export and validation run without making Exocore the publication authority.
+- Add a durable local receipt for each successful article export and validation run without making Exocore the publication authority.
 - Make output paths and temporary stores safe under concurrent runs.
 - Add a machine-readable status that distinguishes clean, findings, gaps, contradictions, and external-tool failure.
 
 Acceptance
 
 - Re-exporting unchanged bytes produces the same article and source ids.
+- Re-exporting unchanged bytes produces the same JSONL hash, independent of wall-clock time.
+- Re-exporting unchanged bytes produces the same receipt path and receipt content.
 - Changing one article changes only that article's batch rows and receipt.
 - A stale revision or changed accepted file cannot be silently reused.
 - Batch selection remains scoped to project-owned paths.
@@ -220,6 +225,7 @@ Exit criteria
 Exit criteria
 
 - Version the Wikitool batch manifest and Parsley report contracts.
+- Version the per-article export receipt contract.
 - Add schema negotiation and explicit unsupported-version errors.
 - Define the evidence registry and locator formats.
 - Publish compatibility matrices for supported Parsley and SDK versions.
@@ -355,15 +361,15 @@ Exit criteria
 6. Run the pilot corpus before enabling any blocking policy.
 7. Keep publication and acceptance gates unchanged throughout the rollout.
 
-## Decisions needed before M1
+## Decisions needed before normal authoring use
 
-- Which Parsley profiles are allowed for Remilia article classes.
-- Whether profile selection belongs in the site adapter or remains an explicit command option.
-- Whether local source excerpts are stored in Exocore or referenced by hash and path.
-- The confidence vocabulary shared by the portable evidence registry and rcase exports.
-- The supported SDK and Parsley version range.
-- The first 10-article pilot set.
-- Whether batch language findings remain advisory or participate in the existing review gate as a required check.
+- Keep the `encyclopedic` profile as the ordinary-article default and define any article-class overrides.
+- Keep profile selection explicit in the command until an adapter policy is added.
+- Decide whether local source excerpts remain outside Exocore and are referenced by hash and path.
+- Adopt the evidence vocabulary in the governance page for future source adapters.
+- Turn the candidate SDK and Parsley pins into a release-supported version range.
+- Keep the ten-article fixture as the regression pilot and repeat it after every schema or profile change.
+- Keep batch language findings advisory unless the existing human review owner explicitly changes that boundary.
 
 ## Risks and controls
 
@@ -378,20 +384,16 @@ Exit criteria
 | Large corpus rollout overwhelms the Studio | Run heavy checks through the approved littlemac workflow and monitor memory |
 | Existing dirty SDK and lawsuit checkouts contaminate work | Use clean branches or isolated worktrees for changes in those repositories |
 
-## First execution slice
+## Remaining release slice
 
-The next implementation slice should complete M0 and start M1.
+The implementation slice is complete in report-only candidate mode. The remaining work is the release and governance gate.
 
-1. Choose the pilot article set and collect representative fixtures.
-2. Add Parsley and SDK capability discovery commands.
-3. Add SDK compatibility fixtures for the current Wikitool rows.
-4. Add a portable evidence registry fixture and URL-only lead classification.
-5. Add Wikitool end-to-end tests for the batch command.
-6. Run the ten-article pilot in report-only mode.
-7. Review gaps and decide which source excerpts need intake.
-8. Add only the evidence relations that have verified locators.
-9. Assemble article improvement packets from the batch manifest.
-10. Publish the pilot report and approve the M2 exit criteria.
+1. Record the final Wikitool, Parsley, and SDK heads in a release receipt.
+2. Run the pinned compatibility matrix in CI, including the full workspace test and strict Clippy.
+3. Record any article-class overrides to the ordinary-article `encyclopedic` profile policy.
+4. Rehearse rollback by deleting only derived knowledge artifacts and restoring any durable SDK vault from its own receipt.
+5. Compare the ten-article pilot and full-corpus packet index after every schema or profile change.
+6. Approve normal authoring use while leaving Wikitool publication acceptance unchanged.
 
 ## Execution board
 
@@ -478,26 +480,36 @@ minimum checks. Repository-specific fast checks and CI remain additional gates.
 - M0 is complete for the current vertical slice. The ownership contract, Wikitool
   batch manifest behavior, Parsley paragraph fixture, and SDK baseline fixture
   are recorded.
-- M1 is in progress. SDK capability discovery, explicit schema rejection,
-  Wikitool capability preflight, and source-bound Parsley metadata are landed on
-  their isolated branches. The first portable evidence registry is now landed
-  with URL-only rows classified as `source_lead`. Local excerpt verification now
-  reports missing sources, stale hashes, and quote mismatches. The compatibility
-  matrix and profile policy remain open. A read-only `rcase.evidence-export@1`
-  adapter now maps verified quote confidence and source-family locators into the
-  portable registry without touching the legal corpus. Hash-bound article
-  improvement packets now assemble these artifacts into review dispositions and
-  repair actions. A ten-article fixture now proves batch reruns preserve nine
-  unchanged source hashes while isolating one changed article.
+- M1 is complete for the candidate toolchain. SDK capability discovery, explicit
+  schema rejection, Wikitool capability preflight, source-bound Parsley metadata,
+  the compatibility matrix, and the pinned toolchain receipt are present. The
+  `encyclopedic` profile is the fixed default for ordinary Remilia articles.
+- M2 is implemented for the current batch path. The batch command now writes a
+  deterministic per-article receipt and the ten-article fixture proves that nine
+  unchanged source hashes remain stable when one article changes. Formal exit
+  remains open until interrupted-run recovery and release CI run on the pinned
+  heads.
+- M3 and M4 are complete in report-only candidate mode. The evidence registry,
+  local quote verifier, read-only `rcase.evidence-export@1` adapter, hash-bound
+  Parsley report, and article packets are covered by focused tests. URL-only
+  rows remain `source_lead` and language findings remain advisory.
 - A report-only run against the real `/Users/soleva/dev/wiki` corpus processed
   967 articles and 5,199 Exocore rows. The SDK dry-run and live check both had
   zero errors and zero contradictions. Parsley reviewed 17,586 paragraph items
   with zero findings under the selected `encyclopedic` profile. The rollout
   report is stored at `.wikitool/knowledge/full-corpus-rollout-report.json` in
   that corpus checkout.
-- M2 through M6 remain pending. Their first implementation target is the
-  portable evidence registry, followed by packet assembly and the ten-article
-  report-only pilot.
+- M5 is complete for report-only evidence. The real corpus run processed 967
+  articles, retained the rollout report and hashes, wrote 967 article receipts,
+  and produced a packet index for every article. The conservative index places
+  all 967 articles in `needs-source` because URL leads and uncited articles have
+  not yet received locally verified support. Normal authoring use is still gated
+  by a release receipt and explicit rollout approval.
+- M6 has a release-candidate receipt covering workspace tests, Clippy, Parsley
+  caller tests and typecheck, SDK compatibility and typecheck, deterministic
+  rerun evidence, and rollback procedure. It remains open for version-drift CI
+  on the eventual published heads and normal authoring rollout approval. The
+  program is therefore a verified candidate, not a released default workflow.
 
 ### Compatibility gates
 
@@ -511,6 +523,9 @@ minimum checks. Repository-specific fast checks and CI remain additional gates.
   state automatically.
 - A failed external command leaves the last accepted article bytes untouched and
   writes an actionable receipt with the exact retry command.
+- A successful batch article has one deterministic `wikitool.article-knowledge-receipt@1`
+  sidecar. Receipt content changes when the article bytes, adapter, or derived row
+  count changes.
 
 ### Rollout sequence
 
