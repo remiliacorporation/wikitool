@@ -15,7 +15,6 @@ flags; this guide explains when operations are useful and what their results mea
 | Research an article's wiki integration | `article scout TOPIC --view brief` | Follow specific retrieval drilldowns; observations are not approved prose or taxonomy |
 | Draft from adequate sources | `wiki-writing` skill | Interview only for missing human knowledge; independent prose review for a completed substantial draft |
 | Review article prose | `prose-review` skill | Inspect exact sources; mechanical `review` is a different operation |
-| Build article knowledge evidence | [`knowledge-stack.md`](knowledge-stack.md) | Export Exocore rows, run Parsley language checks and validate a dry-run batch |
 | Change templates | [Template engineering](template-engineering.md) | Closure, contract and caller evidence appropriate to the actual change |
 | Publish authorized changes | [Publication and recovery](#publication-and-recovery) and the installed `wikitool` skill | Inspect the exact plan before applying; reconcile ambiguous writes |
 | Fetch external sources | `source fetch`, `source mediawiki-templates`, `export` | [Access sessions](source-access.md) only for a source challenge |

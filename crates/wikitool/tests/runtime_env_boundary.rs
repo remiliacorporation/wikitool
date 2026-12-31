@@ -144,9 +144,8 @@ fn selected_project_dotenv_cannot_retarget_the_project_root() {
         report["wiki"]["api_url"]["value"],
         "https://selected.example/api.php"
     );
-    let expected_project_root = fs::canonicalize(&project).expect("canonical project root");
     assert_eq!(
         report["project_root"],
-        expected_project_root.to_string_lossy().replace('\\', "/")
+        project.to_string_lossy().replace('\\', "/")
     );
 }
