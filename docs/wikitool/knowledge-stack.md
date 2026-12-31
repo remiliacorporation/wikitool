@@ -17,7 +17,7 @@ Wikitool remains the publication authority for Remilia Wiki. The knowledge comma
 - `article knowledge evidence-verify` checks local file locators, source hashes, and exact quote text. It returns `verified`, `missing_source`, `stale_source`, or `quote_mismatch` records and fails when any record remains unresolved.
 - `article knowledge evidence-import-rcase` consumes a portable `rcase.evidence-export@1` JSON file and writes Wikitool registry rows. The import is read-only with respect to the rcase corpus.
 - `article knowledge packet` assembles a hash-bound article improvement packet from language, evidence, verification, and Exocore artifacts. It rejects artifacts with the wrong schema, article id, path, or source hash before deriving a disposition. Its disposition guides review and never creates publication acceptance.
-- The report-only full-corpus run stores `full-corpus-packet-index.json` beside the batch artifacts. It gives every article a source-bound disposition and keeps URL-only or uncited articles in `needs-source` until evidence is verified.
+- The report-only full-corpus run stores `full-corpus-packet-index.json` beside the batch artifacts. It gives every article a source-bound disposition and marks unresolved URL evidence as `needs-source` for optional research follow-up. Under the Remilia adapter, that disposition is not a publication block when the statement comes from contributor material and has a recorded provenance line.
 
 ## Controlled-language review
 
