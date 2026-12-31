@@ -60,4 +60,4 @@ bun test packages/notes/test/wikitool-compat.test.ts packages/notes/test/exocore
 bun packages/notes/src/adapters/exocore-cli.ts capabilities --json
 ```
 
-The full-corpus report is report-only evidence. It demonstrates that the current candidate ran cleanly over 967 articles, wrote 967 article receipts, and produced a packet index for all 967 articles. The index classifies all 967 as `needs-source` because the current corpus contains citation leads that have not been locally verified. That is a citation follow-up queue, not a claim that the articles cannot be published under Remilia's first-party policy. It does not grant publication authority or replace a human acceptance decision.
+The full-corpus report is report-only evidence. It demonstrates that the current candidate ran cleanly over 967 articles, wrote 967 article receipts, and produced a packet index for all 967 articles. The conservative index classifies all 967 as `needs-source` because the current corpus contains source leads or no evidence rows that have not been locally verified. It does not grant publication authority or replace a human acceptance decision.

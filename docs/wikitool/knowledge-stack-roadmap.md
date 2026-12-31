@@ -501,12 +501,10 @@ minimum checks. Repository-specific fast checks and CI remain additional gates.
   that corpus checkout.
 - M5 is complete for report-only evidence. The real corpus run processed 967
   articles, retained the rollout report and hashes, wrote 967 article receipts,
-  and produced a packet index for every article. The index places all 967
-  articles in `needs-source` because citation leads have not received locally
-  verified support. Under the Remilia adapter this is a citation follow-up queue,
-  not a publication block for uncited contributor material with recorded
-  provenance. Normal authoring use is still gated by a release receipt and
-  explicit rollout approval.
+  and produced a packet index for every article. The conservative index places
+  all 967 articles in `needs-source` because URL leads and uncited articles have
+  not yet received locally verified support. Normal authoring use is still gated
+  by a release receipt and explicit rollout approval.
 - M6 has a release-candidate receipt covering workspace tests, Clippy, Parsley
   caller tests and typecheck, SDK compatibility and typecheck, deterministic
   rerun evidence, and rollback procedure. It remains open for version-drift CI

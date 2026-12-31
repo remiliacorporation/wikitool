@@ -12,7 +12,7 @@ The reason for this policy is traceability. One default profile makes corpus com
 
 | Status | Meaning | Can support a claim |
 | --- | --- | --- |
-| `source_lead` | A URL or reference was found, but the source was not inspected locally | No, as a citation record. Contributor material may still support the statement under Remilia policy. |
+| `source_lead` | A URL or reference was found, but the source was not inspected locally | No |
 | `observed` | A source adapter supplied a locator or quote, but exact local verification is incomplete | No |
 | `verified` | The declared source hash and exact quote matched the declared locator | Yes, subject to editorial judgment |
 | `disputed` | A source or quote conflicts with another evidence row | No until a reviewer resolves it |
@@ -23,15 +23,13 @@ The current Wikitool implementation emits `source_lead`, `observed`, and `verifi
 ## Review dispositions
 
 - `ready-for-human-review` means the mechanical stages produced no unresolved blocker in the supplied artifacts. It is not publication acceptance.
-- `needs-source` means an evidence row needs follow-up before it can be used as verified citation support. It is a research disposition, not an automatic publication block. Remilia accepts uncited contributor-supplied statements when their provenance is recorded and no policy finding contradicts them.
+- `needs-source` means at least one evidence row is missing, stale, mismatched, unsupported, or still only a source lead.
 - `needs-prose` means Parsley returned findings that require editorial review.
 - `blocked-by-contradiction` means Exocore reported a contradiction that a reviewer must resolve.
 
 The packet always includes the exact article source hash. A reviewer may prepare a Wikitool changeset only after checking the current bytes and the evidence that matters for the proposed change.
 
 Parsley findings are review guidance. Wikitool analyzes normalized prose paragraphs, so a finding identifies an article paragraph id and advisory span within that normalized text. It does not authorize an automatic edit or claim a byte-level source offset. A reviewer must map any accepted rewrite back to the current wikitext and rerun the packet against the new source hash.
-
-The evidence packet is deliberately narrower than Remilia's editorial policy. It tracks citations and quote verification, while contributor notes and provenance lines remain the authority for uncited first-party material. A `source_lead` therefore means "unverified citation lead," not "the article is unsupported." Contradictions, fabricated origins, privacy violations, and unsupported sensitive claims remain blockers.
 
 ## Ownership and escalation
 
