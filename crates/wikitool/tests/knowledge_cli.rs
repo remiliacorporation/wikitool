@@ -364,6 +364,44 @@ exit 2
     .assert_stderr_contains("unsupported Exocore capability schema");
 }
 
+#[cfg(unix)]
+#[test]
+fn knowledge_language_rejects_malformed_parsley_findings() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let wt = Project::new(env!("CARGO_BIN_EXE_wikitool"));
+    wt.run(&["init", "--no-network"]).assert_code(0);
+    fs::create_dir_all(wt.path().join("wiki_content/Main")).expect("content dir");
+    fs::write(
+        wt.path().join("wiki_content/Main/Topic.wiki"),
+        "Topic prose.\n",
+    )
+    .expect("article");
+    let fake = wt.path().join("malformed-parsley.sh");
+    fs::write(
+        &fake,
+        r##"#!/bin/sh
+cat >/dev/null
+printf '%s\n' '{"findings":{}}'
+"##,
+    )
+    .expect("fake parsley");
+    let mut permissions = fs::metadata(&fake).expect("fake metadata").permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&fake, permissions).expect("fake permissions");
+
+    wt.run(&[
+        "article",
+        "knowledge",
+        "language",
+        "wiki_content/Main/Topic.wiki",
+        "--command",
+        &fake.to_string_lossy(),
+    ])
+    .assert_code(1)
+    .assert_stderr_contains("missing a findings array");
+}
+
 #[test]
 fn knowledge_evidence_classifies_urls_as_source_leads() {
     let wt = Project::new(env!("CARGO_BIN_EXE_wikitool"));
@@ -497,19 +535,46 @@ fn knowledge_packet_binds_artifacts_and_derives_review_disposition() {
         "Topic prose.\n",
     )
     .expect("article");
+    let source_hash = wikitool_core::support::compute_sha256("Topic prose.\n");
+    let article_id = format!("wikitool:article:{source_hash}");
+    let relative_path = "wiki_content/Main/Topic.wiki";
     fs::write(
         wt.path().join(".wikitool/knowledge/language.json"),
-        serde_json::json!({"findings": {"findings": [{"rule": "passive-rate"}]}}).to_string(),
+        serde_json::json!({
+            "schema": "wikitool.article-language-report@1",
+            "title": "Topic",
+            "relative_path": relative_path,
+            "article_id": article_id,
+            "content_sha256": source_hash,
+            "source_status": "unknown",
+            "profile": "encyclopedic",
+            "findings": {"findings": [{"rule": "passive-rate"}]}
+        })
+        .to_string(),
     )
     .expect("language");
     fs::write(
         wt.path().join(".wikitool/knowledge/evidence-check.json"),
-        serde_json::json!({"records": [{"status": "source_lead"}]}).to_string(),
+        serde_json::json!({
+            "schema": "wikitool.evidence-verification@1",
+            "article_id": article_id,
+            "registry_source_hash": source_hash,
+            "records": [{"status": "source_lead"}]
+        })
+        .to_string(),
     )
     .expect("evidence");
     fs::write(
         wt.path().join(".wikitool/knowledge/exocore.json"),
-        serde_json::json!({"receipt": {"contradictions": [{"id": "c1"}]}}).to_string(),
+        serde_json::json!({
+            "schema": "wikitool.article-knowledge-check@1",
+            "title": "Topic",
+            "relative_path": relative_path,
+            "article_id": article_id,
+            "content_sha256": source_hash,
+            "receipt": {"contradictions": [{"id": "c1"}]}
+        })
+        .to_string(),
     )
     .expect("exocore");
 
@@ -539,4 +604,45 @@ fn knowledge_packet_binds_artifacts_and_derives_review_disposition() {
             .starts_with("wikitool:article:")
     );
     assert!(packet["next_actions"].as_array().map_or(0, Vec::len) > 0);
+}
+
+#[test]
+fn knowledge_packet_rejects_stale_language_report() {
+    let wt = Project::new(env!("CARGO_BIN_EXE_wikitool"));
+    wt.run(&["init", "--no-network"]).assert_code(0);
+    fs::create_dir_all(wt.path().join("wiki_content/Main")).expect("content dir");
+    fs::create_dir_all(wt.path().join(".wikitool/knowledge")).expect("knowledge dir");
+    fs::write(
+        wt.path().join("wiki_content/Main/Topic.wiki"),
+        "Current prose.\n",
+    )
+    .expect("article");
+    let stale_hash = wikitool_core::support::compute_sha256("Old prose.\n");
+    let stale_id = format!("wikitool:article:{stale_hash}");
+    fs::write(
+        wt.path().join(".wikitool/knowledge/language.json"),
+        serde_json::json!({
+            "schema": "wikitool.article-language-report@1",
+            "title": "Topic",
+            "relative_path": "wiki_content/Main/Topic.wiki",
+            "article_id": stale_id,
+            "content_sha256": stale_hash,
+            "source_status": "unknown",
+            "profile": "encyclopedic",
+            "findings": {"findings": []}
+        })
+        .to_string(),
+    )
+    .expect("language");
+
+    wt.run(&[
+        "article",
+        "knowledge",
+        "packet",
+        "wiki_content/Main/Topic.wiki",
+        "--language-report",
+        ".wikitool/knowledge/language.json",
+    ])
+    .assert_code(1)
+    .assert_stderr_contains("article_id does not match the current article");
 }

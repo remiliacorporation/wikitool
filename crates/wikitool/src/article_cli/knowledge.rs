@@ -438,6 +438,10 @@ fn run_language(runtime: &RuntimeOptions, args: ArticleKnowledgeLanguageArgs) ->
             })
         })
         .collect::<Vec<_>>();
+    let item_ids = items
+        .iter()
+        .filter_map(|item| item.get("id").and_then(Value::as_str))
+        .collect::<std::collections::HashSet<_>>();
     let input_json = serde_json::to_vec(&items)?;
     let executable = args
         .command
@@ -484,6 +488,7 @@ fn run_language(runtime: &RuntimeOptions, args: ArticleKnowledgeLanguageArgs) ->
             String::from_utf8_lossy(&output.stderr).trim()
         )
     })?;
+    validate_parsley_output(&findings, &item_ids)?;
     let report = LanguageReport {
         schema: "wikitool.article-language-report@1",
         title,
@@ -500,6 +505,35 @@ fn run_language(runtime: &RuntimeOptions, args: ArticleKnowledgeLanguageArgs) ->
         findings,
     };
     println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+
+fn validate_parsley_output(
+    output: &Value,
+    item_ids: &std::collections::HashSet<&str>,
+) -> Result<()> {
+    let findings = output
+        .get("findings")
+        .and_then(Value::as_array)
+        .context("Parsley JSON output is missing a findings array")?;
+    if let Some(not_built) = output.get("not_built")
+        && !not_built.is_object()
+    {
+        bail!("Parsley JSON output not_built must be an object");
+    }
+    for (index, finding) in findings.iter().enumerate() {
+        let finding = finding
+            .as_object()
+            .with_context(|| format!("Parsley finding {index} must be a JSON object"))?;
+        if let Some(id) = finding.get("id") {
+            let id = id
+                .as_str()
+                .with_context(|| format!("Parsley finding {index} id must be a string"))?;
+            if !item_ids.contains(id) {
+                bail!("Parsley finding {index} refers to unknown article paragraph {id:?}");
+            }
+        }
+    }
     Ok(())
 }
 
@@ -878,6 +912,50 @@ fn read_optional_json(
     Ok(Some(value))
 }
 
+fn require_string_field<'a>(value: &'a Value, field: &str, artifact: &str) -> Result<&'a str> {
+    value
+        .get(field)
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .with_context(|| format!("{artifact} is missing a non-empty {field} field"))
+}
+
+fn require_bound_artifact(
+    value: &Value,
+    artifact: &str,
+    schema: &str,
+    article_id: &str,
+    source_hash: &str,
+    relative_path: Option<&str>,
+) -> Result<()> {
+    let actual_schema = require_string_field(value, "schema", artifact)?;
+    if actual_schema != schema {
+        bail!("{artifact} has schema {actual_schema:?}; expected {schema}");
+    }
+    let actual_article_id = require_string_field(value, "article_id", artifact)?;
+    if actual_article_id != article_id {
+        bail!("{artifact} article_id does not match the current article");
+    }
+    if let Some(relative_path) = relative_path {
+        let actual_relative_path = require_string_field(value, "relative_path", artifact)?;
+        if actual_relative_path != relative_path {
+            bail!("{artifact} relative_path does not match the current article");
+        }
+    }
+    let hash_field = if schema == "wikitool.evidence-registry@1" {
+        "article_source_hash"
+    } else if schema == "wikitool.evidence-verification@1" {
+        "registry_source_hash"
+    } else {
+        "content_sha256"
+    };
+    let actual_hash = require_string_field(value, hash_field, artifact)?;
+    if actual_hash != source_hash {
+        bail!("{artifact} {hash_field} does not match the current article source hash");
+    }
+    Ok(())
+}
+
 fn run_packet(runtime: &RuntimeOptions, args: ArticleKnowledgePacketArgs) -> Result<()> {
     let paths = resolve_runtime_paths(runtime)?;
     let input = resolve_input(&paths, &args.path)?;
@@ -891,9 +969,62 @@ fn run_packet(runtime: &RuntimeOptions, args: ArticleKnowledgePacketArgs) -> Res
     let source_hash = compute_sha256(&wikitext);
     let article_id = format!("wikitool:article:{source_hash}");
     let language_report = read_optional_json(&paths, args.language_report.as_deref())?;
+    if let Some(report) = language_report.as_ref() {
+        require_bound_artifact(
+            report,
+            "language report",
+            "wikitool.article-language-report@1",
+            &article_id,
+            &source_hash,
+            Some(&relative_path),
+        )?;
+        require_string_field(report, "profile", "language report")?;
+        if report.get("findings").and_then(Value::as_object).is_none() {
+            bail!("language report findings must be a JSON object");
+        }
+    }
     let evidence_registry = read_optional_json(&paths, args.evidence.as_deref())?;
+    if let Some(registry) = evidence_registry.as_ref() {
+        require_bound_artifact(
+            registry,
+            "evidence registry",
+            "wikitool.evidence-registry@1",
+            &article_id,
+            &source_hash,
+            Some(&relative_path),
+        )?;
+        if registry.get("records").and_then(Value::as_array).is_none() {
+            bail!("evidence registry records must be a JSON array");
+        }
+    }
     let evidence_verification = read_optional_json(&paths, args.evidence_verification.as_deref())?;
+    if let Some(report) = evidence_verification.as_ref() {
+        require_bound_artifact(
+            report,
+            "evidence verification report",
+            "wikitool.evidence-verification@1",
+            &article_id,
+            &source_hash,
+            None,
+        )?;
+        if report.get("records").and_then(Value::as_array).is_none() {
+            bail!("evidence verification records must be a JSON array");
+        }
+    }
     let exocore = read_optional_json(&paths, args.exocore.as_deref())?;
+    if let Some(report) = exocore.as_ref() {
+        require_bound_artifact(
+            report,
+            "Exocore report",
+            "wikitool.article-knowledge-check@1",
+            &article_id,
+            &source_hash,
+            Some(&relative_path),
+        )?;
+        if report.get("receipt").is_none() {
+            bail!("Exocore report is missing its receipt");
+        }
+    }
 
     let mut next_actions = Vec::new();
     let mut disposition = "ready-for-human-review";

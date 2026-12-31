@@ -29,6 +29,8 @@ The current Wikitool implementation emits `source_lead`, `observed`, and `verifi
 
 The packet always includes the exact article source hash. A reviewer may prepare a Wikitool changeset only after checking the current bytes and the evidence that matters for the proposed change.
 
+Parsley findings are review guidance. Wikitool analyzes normalized prose paragraphs, so a finding identifies an article paragraph id and advisory span within that normalized text. It does not authorize an automatic edit or claim a byte-level source offset. A reviewer must map any accepted rewrite back to the current wikitext and rerun the packet against the new source hash.
+
 ## Ownership and escalation
 
 | Decision | Owner | Escalate when |

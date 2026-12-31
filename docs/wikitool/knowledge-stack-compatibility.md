@@ -8,7 +8,7 @@ The current release-candidate check record is [knowledge-stack-release-candidate
 
 | Producer | Consumer | Contract | Required capability | Current proof | Known limit |
 | --- | --- | --- | --- | --- | --- |
-| Wikitool | Parsley | Paragraph JSON with `article_id`, `source_hash`, `source_status`, `profile`, and `id` | `parsley.version/1` and the accepted source-bound fields | Parsley focused suite, 45 passed | Findings are advisory and do not prove factual support |
+| Wikitool | Parsley | Paragraph JSON with `article_id`, `source_hash`, `source_status`, `profile`, and `id` | `parsley.version/1` and the accepted source-bound fields | Parsley focused suite, 45 passed, plus Wikitool envelope and paragraph-id validation | Findings are advisory and do not prove factual support; normalized paragraphs do not provide safe byte-level edit spans |
 | Wikitool | SDK Exocore | JSONL notes and relations | `exocore.note@1`, `exocore.relation@1`, `exocore.receipt@1` | SDK wiki compatibility suite, 5 passed | Unsupported future schemas must fail closed until a matrix update |
 | Wikitool | SDK Exocore | Capability preflight | `exocore.capabilities@1` | Capability JSON and Wikitool incompatible-capability test | A binary without the capability command is rejected |
 | Wikitool | rcase adapter | `rcase.evidence-export@1` | Portable JSON only | Read-only import test | The lawsuit database is never opened by Wikitool |
@@ -27,7 +27,7 @@ The revision choice is deliberate. It makes every receipt reproducible while all
 ## Gate rules
 
 1. Wikitool runs `exocore capabilities --json` before `type` or `check`. The required schema and feature names must be present.
-2. Wikitool rejects a Parsley report whose source hash, article id, profile, or report envelope does not match the invocation.
+2. Wikitool rejects malformed Parsley output and packet artifacts whose schema, source hash, article id, path, or required envelope does not match the invocation.
 3. A URL-only evidence row remains `source_lead`. It cannot become `verified` without a registered locator and exact quote verification.
 4. A quote mismatch, stale source, missing source, or unsupported locator fails the evidence stage and records a repairable gap.
 5. Exocore contradictions and gaps affect an article packet disposition. They never create or mutate a Wikitool acceptance record.

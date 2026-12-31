@@ -11,12 +11,12 @@ Wikitool remains the publication authority for Remilia Wiki. The knowledge comma
 - `article knowledge export` projects one article into deterministic SDK Exocore JSONL. Article and source ids derive from SHA-256 values, the original path and hash are retained, URL references become `work` notes, and reference relations carry verified quote anchors on those URL notes.
 - `article knowledge batch` applies the existing article selector to a title, path, title-file, or changed-article set, writes one combined JSONL file, and records a hash-bound manifest with per-article ids and partial failures.
 - Each successful batch article also gets a deterministic `wikitool.article-knowledge-receipt@1` sidecar under the manifest's `receipts/` directory. The manifest points to each sidecar so a reviewer can validate one article without rereading the whole batch.
-- `article knowledge language` strips presentation markup and sends paragraph items to Parsley. The report records the article hash, profile and invoked command so a controlled-language finding can be reviewed against the exact draft.
+- `article knowledge language` strips presentation markup and sends paragraph items to Parsley. The report records the article hash, profile and invoked command so a controlled-language finding can be reviewed against the exact draft. Wikitool validates Parsley's JSON envelope and paragraph ids before retaining the report.
 - `article knowledge check` runs Exocore `type --dry-run` against a temporary or supplied vault. It emits the SDK receipt and leaves the vault unchanged.
 - `article knowledge evidence` emits a portable evidence registry. URL-only references are marked `source_lead` until a source adapter verifies a locator and quote.
 - `article knowledge evidence-verify` checks local file locators, source hashes, and exact quote text. It returns `verified`, `missing_source`, `stale_source`, or `quote_mismatch` records and fails when any record remains unresolved.
 - `article knowledge evidence-import-rcase` consumes a portable `rcase.evidence-export@1` JSON file and writes Wikitool registry rows. The import is read-only with respect to the rcase corpus.
-- `article knowledge packet` assembles a hash-bound article improvement packet from language, evidence, verification, and Exocore artifacts. Its disposition guides review and never creates publication acceptance.
+- `article knowledge packet` assembles a hash-bound article improvement packet from language, evidence, verification, and Exocore artifacts. It rejects artifacts with the wrong schema, article id, path, or source hash before deriving a disposition. Its disposition guides review and never creates publication acceptance.
 - The report-only full-corpus run stores `full-corpus-packet-index.json` beside the batch artifacts. It gives every article a source-bound disposition and keeps URL-only or uncited articles in `needs-source` until evidence is verified.
 
 ## Controlled-language review
