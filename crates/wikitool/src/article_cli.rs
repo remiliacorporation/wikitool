@@ -12,7 +12,6 @@ use crate::cli_support::OutputFormat;
 mod accept;
 mod changeset;
 mod fix;
-mod knowledge;
 mod lint;
 mod live_existence;
 mod output;
@@ -44,8 +43,6 @@ enum ArticleSubcommand {
     Fix(ArticleFixArgs),
     #[command(about = "Promote a draft with current transactional publication acceptance")]
     Promote(ArticlePromoteArgs),
-    #[command(about = "Export article evidence or run controlled-language checks")]
-    Knowledge(knowledge::ArticleKnowledgeArgs),
 }
 
 #[derive(Debug, Args)]
@@ -369,6 +366,5 @@ pub(crate) fn run_article(runtime: &RuntimeOptions, args: ArticleArgs) -> Result
         ArticleSubcommand::Lint(args) => lint::run_article_lint(runtime, args),
         ArticleSubcommand::Fix(args) => fix::run_article_fix(runtime, args),
         ArticleSubcommand::Promote(args) => promote::run_article_promote(runtime, args),
-        ArticleSubcommand::Knowledge(args) => knowledge::run_article_knowledge(runtime, args),
     }
 }
